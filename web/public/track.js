@@ -402,6 +402,17 @@
         const s = toScreen(pin, W, H);
         if (s) o += `<g class="tk-flagpin" transform="translate(${s[0].toFixed(1)},${s[1].toFixed(1)})"><line class="tk-flagpole" x1="0" y1="0" x2="0" y2="-24"/><path class="tk-flagcloth" d="M0 -24h16l-3.5 5.5 3.5 5.5H0z"/><circle class="tk-flagbase" cx="0" cy="0" r="3.6"/></g>`;
       }
+      let strokeN = 0;
+      const marks = (S.track.marks || []).map(m => {
+        if (!m.countsStroke || m.drop) return m;
+        strokeN += 1;
+        return m.n === strokeN ? m : { ...m, n: strokeN };
+      });
+      if (marks.some((m, i) => m !== S.track.marks[i])) S.track = { ...S.track, marks };
+      const markText = value => {
+        const n = typeof value === 'number' ? value : Number(String(value ?? '').trim());
+        return Number.isFinite(n) && n > 0 ? String(Math.round(n)) : '';
+      };
       const known = [];
       for (const m of S.track.marks) {
         const at = R().knownPoint(m.lat, m.lng);
@@ -449,7 +460,7 @@
         const s = toScreen(ball, W, H);
         const n = S.track.marks.filter(m => m.countsStroke).length + 1;
         const onCup = pin && hav(ball, pin) != null && hav(ball, pin) < 2;
-        if (s && phase === 'tracking' && !onCup) {
+        if (s && phase === 'tracking' && !onCup && Number.isFinite(n) && n > 0) {
           reserve(s[0], s[1]);
           o += `<g class="tk-origin" data-n="${n}" data-lat="${ball.lat}" data-lng="${ball.lng}"><circle cx="${s[0]}" cy="${s[1]}" r="11"/><text class="tk-aim-n" x="${s[0]}" y="${s[1] - 18}">${n}</text></g>`;
         } else if (s && !onCup) {
@@ -476,13 +487,16 @@
         if (lost) line([lost.at, cursor], 'tk-drop-line');
       }
       const isPutt = m => m.countsStroke && !m.penalty && !m.lost && !m.drop && (m.putt || /putt|^pt$/i.test(String(m.club || '')));
-      const drawStroke = (m, label) => {
+      const drawStroke = m => {
         const s = toScreen(m.at, W, H);
         if (!s) return;
         const [x, y] = nudge(s[0], s[1]);
         const lost = m.lost ? ' tk-lost-shot' : '';
-        const r = String(label).length > 2 ? 16 : 11;
-        o += `<g class="tk-shot-mark${lost}" data-n="${m.n}" data-lost="${m.lost ? '1' : '0'}" data-lat="${m.at.lat}" data-lng="${m.at.lng}"><circle class="tk-dot" cx="${x}" cy="${y}" r="${r}"/><text class="tk-shot-n" x="${x}" y="${y}">${label}</text></g>`;
+        const shown = markText(m.n);
+        const r = shown.length > 2 ? 16 : 11;
+        const text = shown ? `<text class="tk-shot-n" x="${x}" y="${y}">${shown}</text>` : '';
+        const dataN = shown ? ` data-n="${shown}"` : '';
+        o += `<g class="tk-shot-mark${lost}"${dataN} data-lost="${m.lost ? '1' : '0'}" data-lat="${m.at.lat}" data-lng="${m.at.lng}"><circle class="tk-dot" cx="${x}" cy="${y}" r="${r}"/>${text}</g>`;
       };
       const shotPill = (x, y, m, from) => {
         const name = m.lost ? 'Perdida' : (clubLabel(m.club) || 'Golpe');
@@ -514,7 +528,9 @@
         }
         placed.push([px, py]);
         const left = Math.round(px - w / 2), top = Math.round(py - 11);
-        o += `<g class="tk-mapill" transform="translate(${left},${top})"><rect width="${w.toFixed(0)}" height="22" rx="11" fill="#fff"/><circle cx="11" cy="11" r="9" fill="#C8102E"/><text class="tk-shot-n" x="11" y="11">${m.n}</text><text fill="#0B2545" font-size="11" font-weight="650" font-family="Geist,system-ui,sans-serif" x="24" y="15">${esc(rest)}</text></g>`;
+        const shown = markText(m.n);
+        const num = shown ? `<text class="tk-shot-n" x="11" y="11">${shown}</text>` : '';
+        o += `<g class="tk-mapill" transform="translate(${left},${top})"><rect width="${w.toFixed(0)}" height="22" rx="11" fill="#fff"/><circle cx="11" cy="11" r="9" fill="#C8102E"/>${num}<text fill="#0B2545" font-size="11" font-weight="650" font-family="Geist,system-ui,sans-serif" x="24" y="15">${esc(rest)}</text></g>`;
       };
       if (S.aimLL && R().knownPoint(S.aimLL.lat, S.aimLL.lng)) {
         const s = toScreen(S.aimLL, W, H);
@@ -538,7 +554,7 @@
           if (a && b) shotPill((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, m, from);
           else if (b) shotPill(b[0], b[1] - 28, m, from);
         } else {
-          drawStroke(m, String(m.n));
+          drawStroke(m);
         }
         if (end) pillFrom = end;
       }
@@ -769,7 +785,8 @@
       return aimChip(flown == null ? '' : `${flown} yd`, meters == null ? '' : `${yd(meters)} yd al hoyo`, here, cup);
     };
     const aimChip = (travel, left, here, cup) => {
-      return `<b class="num">${travel || '—'}</b>${left ? `<span class="tk-left">${left}</span>` : ''}${flightWind(here, cup)}`;
+      const shot = travel ? '<small class="tk-shotlen">del golpe</small>' : '';
+      return `<b class="num">${travel || '—'}</b>${shot}${left ? `<span class="tk-left">${left}</span>` : ''}${flightWind(here, cup)}`;
     };
     const flightWind = (from, to) => {
       const w = S.wind;
@@ -1350,9 +1367,31 @@
       const ro = el.querySelector('#tkro'); if (ro) ro.innerHTML = cursorRead(fromCenter());
     };
 
+    const selectedClub = () => {
+      const fromState = String(S.club || '').trim();
+      if (fromState) return fromState;
+      const select = el.querySelector('#play-club');
+      return select ? String(select.value || '').trim() : '';
+    };
+    const afterPenalty = () => {
+      const marks = (S.track.marks || []).filter(m => m.countsStroke && !m.drop);
+      const last = marks[marks.length - 1];
+      return !!(last && last.penalty);
+    };
     const clubNow = () => {
-      if (putting()) return S.club || putterChoice();
-      return S.club || '';
+      const id = selectedClub();
+      if (putting()) return id || putterChoice();
+      if (id) return id;
+      // After P+1 the tile already shows the suggested club. That is the club
+      // ENTER confirms; an empty state must not ask for a club that is on screen.
+      if (afterPenalty() && S.suggest && !putting()) return S.suggest;
+      return '';
+    };
+    const clearClubHint = () => {
+      if (S.msg !== 'Elegí un palo.') return;
+      S.msg = '';
+      const msg = el.querySelector('#tk-msg');
+      if (msg) msg.remove();
     };
     const postShot = async (land, result, from, club, intent) => {
       if (retro && typeof H.onSave === 'function') {
@@ -1596,11 +1635,16 @@
         render();
         return;
       }
+      if (!String(S.club || '').trim()) {
+        const adopted = clubNow();
+        if (adopted) { S.club = adopted; S.clubChosen = true; S.clubAuto = 'chosen'; }
+      }
       if (phase === 'tracking' && !clubNow()) {
         S.msg = 'Elegí un palo.';
         render();
         return;
       }
+      clearClubHint();
       const cup = cupLL();
       const meters = cup ? hav(here, cup) : null;
       const inCup = meters != null && R().inTheCup && R().inTheCup(meters);
@@ -1801,7 +1845,9 @@
       const map = mapBox();
       const club = el.querySelector('#play-club');
       if (club) club.onchange = () => {
-        S.club = club.value; S.clubChosen = true; S.clubAuto = 'chosen'; paintDriver();
+        const value = String(club.value || '').trim();
+        if (!value) return;
+        S.club = value; S.clubChosen = true; S.clubAuto = 'chosen'; clearClubHint(); paintDriver();
         const picked = club.selectedOptions && club.selectedOptions[0];
         const label = picked ? picked.textContent : '';
         const img = el.querySelector('#play-club-tile img');
@@ -1840,13 +1886,16 @@
         });
         const punch = S.buenaPick && !S.editN;
         S.buenaPick = false;
+        const editing = S.editN && S.pickClub;
         S.pickClub = false;
-        if (S.editN) { patchShot({ club: id }); return; }
+        if (editing) { patchShot({ club: id }); return; }
         S.club = id;
         S.clubChosen = true;
-        if (club) {
+        S.clubAuto = 'chosen';
+        clearClubHint();
+        if (club && id) {
           club.value = id;
-          try { if (club.onchange) club.onchange(); } catch (err) { /* the choice still stands */ }
+          if (club.value === id) { try { if (club.onchange) club.onchange(); } catch (err) { /* the choice still stands */ } }
         }
         setSheet(false);
         if (punch) markRecovery();
@@ -1877,7 +1926,7 @@
           action('click');
         });
       };
-      if (tile && sheet) armPress(tile, () => { if (Date.now() < tileGuard) return; S.buenaPick = false; setSheet(sheet.hidden); });
+      if (tile && sheet) armPress(tile, () => { if (Date.now() < tileGuard) return; S.buenaPick = false; S.pickClub = false; setSheet(sheet.hidden); });
       const shut = el.querySelector('#play-club-close');
       if (shut) armPress(shut, () => { S.buenaPick = false; S.pickClub = false; setSheet(false); });
       if ((S.pickClub || S.buenaPick) && bagList && sheet) setSheet(true);
@@ -1939,6 +1988,7 @@
             S.track.marks.push({ id: S.track.nextID, lat: here.lat, lng: here.lng, club: club || null, countsStroke: true, holed: false, penalty: false, drop: false, provisional: true });
             S.track.nextID += 1;
           }
+          S.track = numbered(S.track);
           S.lostPair = ids;
           S.msg = '';
           S.panned = false;
