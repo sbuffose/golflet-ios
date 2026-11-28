@@ -180,7 +180,7 @@
     const originOnGreen = () => {
       const ball = ballLL();
       if (!ball) return false;
-      if (lieAt(ball) === 'green') return true;
+      if (hasGreenPoly()) return lieAt(ball) === 'green';
       return S.playerLie === 'green' && sameSpot(S.lieBall, ball);
     };
     const putting = () => S.track.phase === 'tracking' && !S.done && originOnGreen();
@@ -489,7 +489,7 @@
         let dist = '';
         if (from && m.at && !m.lost) {
           const meters = hav(from, m.at);
-          const putt = clubIsPutt(m.club) || (from && lieAt(from) === 'green' && meters != null && meters <= 55);
+          const putt = hasGreenPoly() ? lieAt(from) === 'green' : !!m.originGreen;
           if (putt && meters != null && R().greenToHole) {
             const span = R().greenToHole(meters);
             dist = span && span.unit !== 'cup' ? span.text : '';
@@ -641,7 +641,7 @@
         afterPenalty = false;
         marks.push({
           id: s.id || i, n: i + 1, lat: end ? end.lat : null, lng: end ? end.lng : null, club: penalty ? null : (s.club || null),
-          countsStroke: true, holed: s.result === 'holed', penalty, drop: false, lost: s.result === 'lost', recovery: s.intent === 'recovery', provisional: false,
+          countsStroke: true, holed: s.result === 'holed', penalty, drop: false, lost: s.result === 'lost', recovery: s.intent === 'recovery', provisional: false, originGreen: s.lie === 'green',
         });
         if (penalty) afterPenalty = true;
         else if (end) play = { ...end };
@@ -753,7 +753,7 @@
           return `<b>${esc(close.line)}${close.vs ? ` · ${esc(close.vs)}` : ''}</b>`;
         }
         if (inCup) return `<b class="tk-holeflash">En el hoyo</b>`;
-        if (putting() || clubIsPutt(S.club)) {
+        if (putting()) {
           if (!holeSpan || holeSpan.unit === 'cup') return `<b class="tk-holeflash">En el hoyo</b>`;
           return `<b class="num">${esc(holeSpan.text)}</b><small> al hoyo</small><small> estimada en el mapa</small>`;
         }
@@ -972,8 +972,8 @@
         const fromGuess = R().knownPoint(s.lat, s.lng) || prevKnown;
         const endGuess = end || (finish ? cupLL() : null);
         const spanM = fromGuess && endGuess ? hav(fromGuess, endGuess) : null;
-        const startedGreen = s.lie === 'green' || lieAt(fromGuess) === 'green' || lieAt(prevKnown) === 'green';
-        const puttShot = !penalty && s.intent !== 'recovery' && (clubIsPutt(s.club) || ((startedGreen || !!finish) && (spanM == null || spanM <= 55)));
+        const startedGreen = hasGreenPoly() ? (lieAt(fromGuess) === 'green' || lieAt(prevKnown) === 'green') : s.lie === 'green';
+        const puttShot = !penalty && s.intent !== 'recovery' && startedGreen && (spanM == null || spanM <= 55);
         const fromPoint = (i === 0 || puttShot) && prevKnown ? prevKnown : R().knownPoint(s.lat, s.lng);
         const holePoint = finish && !end ? cupLL() : null;
         const toPoint = end || holePoint;
@@ -997,10 +997,10 @@
         liveNo += 1;
         const prev = playingPoint(S.track.marks.slice(0, S.track.marks.indexOf(m)));
         const meters = prev ? hav(prev, { lat: m.lat, lng: m.lng }) : null;
-        const putt = !m.penalty && !m.lost && !m.recovery && (m.putt || /putt/i.test(String(m.club || '')));
-        const span = putt && meters != null && R().greenToHole ? R().greenToHole(meters) : null;
+        const onGreen = hasGreenPoly() ? !!(prev && lieAt(prev) === 'green') : !!m.originGreen;
+        const span = onGreen && meters != null && R().greenToHole ? R().greenToHole(meters) : null;
         const dist = m.penalty || m.lost ? '' : (span ? (span.unit === 'cup' ? '' : span.text) : (meters == null ? '' : `${yd(meters)} yd`));
-        return { id: m.id, club: m.lost ? 'Perdida' : m.penalty ? 'Penalidad +1' : (putt ? `Putt ${liveNo}` : (clubLabel(m.club) || m.club || '—')), yards: dist, unknown: !m.penalty && !m.lost && !R().knownPoint(m.lat, m.lng), n: liveNo, abuenatag: !!m.recovery };
+        return { id: m.id, club: m.lost ? 'Perdida' : m.penalty ? 'Penalidad +1' : (onGreen ? `Putt ${liveNo}` : (clubLabel(m.club) || m.club || '—')), yards: dist, unknown: !m.penalty && !m.lost && !R().knownPoint(m.lat, m.lng), n: liveNo, abuenatag: !!m.recovery };
       });
       const railOpen = S.railHole === S.hole && !!S.railOpen;
       const railMany = !S.done && railSource.length > 3;
@@ -1054,10 +1054,11 @@
         const clubName = editingShot.result === 'penalty' ? 'Penalidad' : editingShot.result === 'lost' ? 'Perdida' : (clubLabel(editingShot.club) || editingShot.club || '');
         if (clubName) editBits.push(String(clubName));
         const meters = Number(editingShot.distance_m);
-        const putt = (R().isPutterClub && R().isPutterClub(String(editingShot.club || ''), clubLabel(editingShot.club))) || (!editingShot.club && editingShot.lie === 'green');
+        const start = R().knownPoint(editingShot.lat, editingShot.lng);
+        const onGreen = hasGreenPoly() ? lieAt(start) === 'green' : editingShot.lie === 'green';
         if (editingShot.result !== 'lost' && editingShot.result !== 'penalty' && Number.isFinite(meters) && meters > 0) {
-          const span = putt && R().greenToHole ? R().greenToHole(meters) : null;
-          editBits.push(span && span.unit !== 'cup' ? span.text : (putt ? 'En el hoyo' : `${Math.round(meters / 0.9144)} yd`));
+          const span = onGreen && R().greenToHole ? R().greenToHole(meters) : null;
+          editBits.push(span && span.unit !== 'cup' ? span.text : (onGreen ? 'En el hoyo' : `${Math.round(meters / 0.9144)} yd`));
         }
       }
       const pointWord = S.editPoint === 'start' ? 'el inicio' : S.editPoint === 'aim' ? 'el objetivo' : 'el punto final';
@@ -1759,15 +1760,9 @@
         const end = partial.end || null;
         const start = partial.start || null;
         const has = key => Object.prototype.hasOwnProperty.call(partial, key);
-        let lie = has('lie') ? partial.lie : (s.lie || null);
+        const lie = has('lie') ? partial.lie : (s.lie || null);
         const intent = has('intent') ? partial.intent : (s.intent || null);
         const club = partial.club != null ? partial.club : (s.club || null);
-        if (partial.club != null && R().isPutterClub) {
-          const nowPutt = R().isPutterClub(partial.club, clubLabel(partial.club));
-          const wasPutt = R().isPutterClub(String(s.club || ''), clubLabel(s.club));
-          if (nowPutt) lie = 'green';
-          else if (wasPutt || s.lie === 'green') lie = null;
-        }
         const shots = await H.onEdit({
           shot_id: s.id, hole: S.hole,
           club, result: s.result || null, lie, intent,

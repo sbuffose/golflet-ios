@@ -524,9 +524,21 @@ function metersBetween(a: LL, b: LL): number {
 }
 export type ShotLabel = { text: string; yards: number | null; meters: number | null; kind: "yards" | "putt" | "manual" | "missing" | "penalty" };
 
+/** Ray cast. The verified green polygon decides the distance unit. The club does not. */
+export function ringContains(point: LL | null | undefined, ring: readonly LL[] | null | undefined): boolean {
+  if (!point || !ring || ring.length < 3 || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return false;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const yi = ring[i]?.lat, xi = ring[i]?.lng, yj = ring[j]?.lat, xj = ring[j]?.lng;
+    if (!Number.isFinite(xi) || !Number.isFinite(yi) || !Number.isFinite(xj) || !Number.isFinite(yj)) continue;
+    if (((yi > point.lat) !== (yj > point.lat)) && (point.lng < (xj - xi) * (point.lat - yi) / ((yj - yi) || 1e-12) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
 /**
- * Yards are the tee-or-origin to the endpoint. A putt is an origin on the green, or a distance the player typed.
- * A long shot whose stored lie is the landing is not a putt. The card length is never the shot.
+ * Yards off the green, even with the putter. Feet and inches only when the origin is the green,
+ * or when the player typed the putt. A long shot whose stored lie is the landing is not a putt.
  */
 export function shotDistanceLabel(shot: {
   lat?: unknown; lng?: unknown; end_lat?: unknown; end_lng?: unknown;
@@ -550,8 +562,7 @@ export function shotDistanceLabel(shot: {
     const typedSpan = greenToHole(typed);
     return { text: `${typedSpan && typedSpan.unit !== "cup" ? typedSpan.text : "En el hoyo"} a mano`, yards: null, meters: typed, kind: "manual" };
   }
-  const namedPutter = isPutterClub(String(shot.club || ""), String(shot.club || ""));
-  const originGreen = (shot.lie === "green" && (flown == null || flown <= 50)) || namedPutter;
+  const originGreen = shot.lie === "green" && (flown == null || flown <= 50);
   if (originGreen) {
     const precise = flown != null ? flown : (typeof shot.distance_m === "number" && shot.distance_m > 0 && shot.distance_m <= 50 ? shot.distance_m : null);
     if (precise == null) return { text: "Sin ubicación", yards: null, meters: null, kind: "missing" };
