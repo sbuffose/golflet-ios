@@ -27,7 +27,7 @@ const ring = [
   { lat: GREEN.lat - 0.00012, lng: GREEN.lng - 0.00012 },
 ];
 
-test("a putt starts after the approach, in feet or inches, and the hole closes only on purpose", { timeout: 180_000, skip: CHROME ? false : "chrome is not installed" }, async () => {
+test("a putt starts after the approach, in feet or centimetres, and the hole closes only on purpose", { timeout: 180_000, skip: CHROME ? false : "chrome is not installed" }, async () => {
   const posts: Record<string, unknown>[] = [];
   const shots: Record<string, unknown>[] = [];
   const deg = (meters: number) => meters / (6371008.8 * Math.PI / 180);
@@ -199,7 +199,10 @@ test("a putt starts after the approach, in feet or inches, and the hole closes o
     assert.equal(armed.club, "Putter");
     assert.equal(armed.label, "Putter");
     assert.equal(armed.putting, "1");
-    assert.match(armed.text, /En el hoyo|ft al hoyo|in al hoyo/);
+    assert.match(armed.text, /En el hoyo|ft al hoyo|cm al hoyo/);
+    assert.equal(/\d+ in\b/.test(armed.text), false);
+    assert.equal(await page.$eval("#play-hit", el => (el.textContent || "").trim()), "ENTER");
+    assert.equal(await page.$eval("#play-hole-out", el => (el.textContent || "").trim()), "Embocar");
     assert.equal(armed.text.includes(" m al hoyo"), false);
     assert.equal(armed.posts, 1);
     assert.equal(await page.$("#play-putt-m"), null);
@@ -229,14 +232,15 @@ test("a putt starts after the approach, in feet or inches, and the hole closes o
       await page.mouse.up();
       await new Promise(r => setTimeout(r, 20));
     };
-    for (let i = 0; i < 80 && !/18 in al hoyo/.test(await readOut()); i++) {
+    for (let i = 0; i < 80 && !/cm al hoyo/.test(await readOut()); i++) {
       const now = await readOut();
       if (/ft al hoyo/.test(now)) await stepAway(-2);
       else await stepAway(2);
     }
-    const inches = await readOut();
-    assert.match(inches, /18 in al hoyo/);
-    assert.match(inches, /estimada en el mapa/);
+    const centimetres = await readOut();
+    assert.match(centimetres, /cm al hoyo/);
+    assert.equal(/\d+ in\b/.test(centimetres), false);
+    assert.match(centimetres, /estimada en el mapa/);
     await ready(page);
     const inchTiles = await page.$$eval("img.tk-tile", nodes => nodes.map(node => (node as HTMLImageElement).naturalWidth).filter(n => n > 0).length);
     assert.ok(inchTiles > 0, "el mapa del putt corto no tiene teselas");
@@ -290,8 +294,9 @@ test("a putt starts after the approach, in feet or inches, and the hole closes o
     }
     assert.match(await page.$eval("#tkro", el => el.textContent || ""), /estimada en el mapa/);
     await ready(page);
-    await page.waitForSelector("#play-mark");
-    await page.click("#play-mark");
+    assert.equal(await page.$eval("#play-hit", el => (el.textContent || "").trim()), "ENTER");
+    assert.equal(await page.$eval("#play-hole-out", el => (el.textContent || "").trim()), "Embocar");
+    await page.click("#play-hit");
     await page.waitForFunction(() => document.querySelectorAll(".tk-shot-n").length === 3);
     assert.equal(posts[2].result ?? null, null);
     assert.equal(posts[2].distance_kind, "estimated");
@@ -373,7 +378,9 @@ test("a putt starts after the approach, in feet or inches, and the hole closes o
       return par.includes("Par 5") && !!document.querySelector("#play-hole-out") && !!document.querySelector(".tk-flagpin") && document.querySelector("#tkmap")?.getAttribute("data-moving") === "0";
     }, { timeout: 20000 });
     const openHole = await page.evaluate(() => document.body.innerText);
-    assert.match(openHole, /Embocar \(\+1\)/);
+    assert.match(openHole, /\bENTER\b/);
+    assert.match(openHole, /\bEmbocar\b/);
+    assert.equal(openHole.includes("Embocar (+1)"), false);
     assert.match(openHole, /Dada/);
     assert.equal(openHole.includes("Águila"), false);
     assert.equal(await page.$("#play-next"), null);
@@ -408,7 +415,8 @@ test("a putt starts after the approach, in feet or inches, and the hole closes o
     assert.match(rows[0] || "", /1\. Driver · 302 yd/);
     assert.match(rows[1] || "", /2\. Pitching wedge · 152 yd/);
     assert.match(rows[2] || "", /3\. Putter · 18 ft/);
-    assert.match(rows[3] || "", /4\. Putter · \d+ in · Embocado/);
+    assert.match(rows[3] || "", /4\. Putter · \d+ (ft|cm) · Embocado/);
+    assert.equal(/\d+ in\b/.test(rows[3] || ""), false);
     assert.equal((rows[3] || "").includes("18 ft"), false);
     assert.equal(rows.some(row => row === "+1"), false);
     assert.equal(await page.$("#play-shots-more"), null);

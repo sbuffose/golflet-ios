@@ -3143,6 +3143,10 @@ html.rc-map .tk-play .tk-enter,html.rc-map .tk-play .tk-cancel,html.rc-map .tk-p
 html.rc-map .tk-enter,html.rc-map .tk-next{background:#0B2545;color:#fff}
 html.rc-map .tk-cancel{background:#C8102E;color:#fff;font-size:11px;font-weight:700}
 html.rc-map .tk-play .tk-enter{font-size:12px;font-weight:700;letter-spacing:.02em}
+html.rc-map .tk-puttacts{display:flex;gap:8px;flex:0 0 auto;align-items:flex-end}
+html.rc-map .tk-puttacts .tk-enter,html.rc-map .tk-puttacts .tk-holebtn{width:auto;height:56px;min-width:84px;min-height:56px;flex:0 0 auto;border:0;border-radius:16px;padding:0 10px;font:700 12px/1 Geist,system-ui,sans-serif;font-style:normal;letter-spacing:.02em;white-space:nowrap;cursor:pointer}
+html.rc-map .tk-puttacts .tk-enter{background:#0B2545;color:#fff}
+html.rc-map .tk-puttacts .tk-holebtn{background:#C8102E;color:#fff}
 html.rc-map #play-cancel,html.rc-map #play-set{width:72px;height:48px;min-width:72px;min-height:44px;flex:0 0 72px;border-radius:12px;padding:0;font-size:13px;font-weight:700;letter-spacing:.04em}
 html.rc-map .tk-rounds{min-height:36px;width:100%;min-width:0;overflow:visible}
 html.rc-map .tk-rounds button,html.rc-map .tk-teechip button{height:36px;min-height:36px;width:auto;min-width:0;flex:0 0 auto;border-radius:999px;padding:0 6px;background:#fff;color:#0B2545;box-shadow:0 2px 8px rgba(11,37,69,.16);font:650 12px/1 Geist,system-ui,sans-serif}

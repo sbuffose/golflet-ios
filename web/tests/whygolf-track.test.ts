@@ -221,7 +221,8 @@ test("el track cierra las brechas de WhyGolf sin inventar números", { timeout: 
     await page.screenshot({ path: join(art, "web-375-whygolf-resumen.png") });
 
     const before = await page.$eval("#play-shot-3", el => el.textContent || "");
-    assert.match(before, /\b(ft|in)\b/);
+    assert.match(before, /\b(ft|cm)\b/);
+    assert.equal(/\d+ in\b/.test(before), false);
     await page.click("#play-shot-3");
     await page.waitForSelector("#play-shot-editor");
     const editor = await page.$eval("#play-shot-editor", el => el.textContent || "");

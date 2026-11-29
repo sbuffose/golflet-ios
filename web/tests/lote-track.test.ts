@@ -154,33 +154,67 @@ test("la bolsa muestra el SM10, el putt fallado ofrece Embocar, y un tiro se edi
     for (let i = 0; i < 12; i++) await page.click("#play-zoom-in");
     for (let i = 0; i < 30; i++) {
       const now = await readOut();
-      if (/ft al hoyo|in al hoyo/.test(now)) break;
+      if (/ft al hoyo|cm al hoyo/.test(now)) break;
       await page.mouse.move(195, 280);
       await page.mouse.down();
       await page.mouse.move(195, 360, { steps: 4 });
       await page.mouse.up();
       await new Promise(r => setTimeout(r, 40));
     }
-    assert.match(await readOut(), /ft al hoyo|in al hoyo/);
+    assert.match(await readOut(), /ft al hoyo|cm al hoyo/);
     assert.equal((await readOut()).includes("En el hoyo"), false);
+    assert.equal(/\d+ in\b/.test(await readOut()), false);
     await ready();
-    assert.equal(await page.$eval("#play-hit", el => (el.textContent || "").trim()), "ENTER");
+    const pair = await page.evaluate(() => {
+      const enter = document.querySelector("#play-hit") as HTMLButtonElement | null;
+      const hole = document.querySelector("#play-hole-out") as HTMLButtonElement | null;
+      if (!enter || !hole) return null;
+      const a = enter.getBoundingClientRect();
+      const b = hole.getBoundingClientRect();
+      const ea = getComputedStyle(enter);
+      const ha = getComputedStyle(hole);
+      return {
+        enter: (enter.textContent || "").trim(),
+        hole: (hole.textContent || "").trim(),
+        act: enter.getAttribute("data-act") || "",
+        sameRow: Math.abs(a.top - b.top) < 8,
+        sideBySide: a.right <= b.left + 4,
+        enterH: a.height,
+        holeH: b.height,
+        enterBg: ea.backgroundColor,
+        holeBg: ha.backgroundColor,
+        enterStyle: ea.fontStyle,
+        holeStyle: ha.fontStyle,
+      };
+    });
+    assert.ok(pair);
+    assert.equal(pair.enter, "ENTER");
+    assert.equal(pair.hole, "Embocar");
+    assert.equal(pair.act, "mark");
+    assert.equal(pair.sameRow, true);
+    assert.equal(pair.sideBySide, true);
+    assert.ok(pair.enterH >= 44 && pair.holeH >= 44, JSON.stringify(pair));
+    assert.equal(pair.enterBg, "rgb(11, 37, 69)");
+    assert.equal(pair.holeBg, "rgb(200, 16, 46)");
+    assert.equal(pair.enterStyle, "normal");
+    assert.equal(pair.holeStyle, "normal");
     await page.click("#play-hit");
-    await page.waitForFunction(() => (document.querySelector("#play-hit")?.textContent || "").trim() === "Embocar", { timeout: 15000 });
+    await page.waitForFunction(() => (document.querySelector("#play-hit")?.textContent || "").trim() === "ENTER" && (document.querySelector("#play-hole-out")?.textContent || "").trim() === "Embocar", { timeout: 15000 });
     const follow = await page.evaluate(() => ({
       club: (document.querySelector("#play-club") as HTMLSelectElement).value,
       hit: (document.querySelector("#play-hit")?.textContent || "").trim(),
       act: document.querySelector("#play-hit")?.getAttribute("data-act") || "",
-      mark: (document.querySelector("#play-mark")?.textContent || "").trim(),
+      hole: (document.querySelector("#play-hole-out")?.textContent || "").trim(),
       read: document.querySelector("#tkro")?.textContent || "",
     }));
     assert.equal(follow.club, "Putter");
-    assert.equal(follow.hit, "Embocar");
-    assert.equal(follow.act, "hole");
-    assert.equal(follow.mark, "Marcar");
-    assert.match(follow.read, /ft al hoyo|in al hoyo/);
+    assert.equal(follow.hit, "ENTER");
+    assert.equal(follow.act, "mark");
+    assert.equal(follow.hole, "Embocar");
+    assert.match(follow.read, /ft al hoyo|cm al hoyo/);
+    assert.equal(/\d+ in\b/.test(follow.read), false);
     await page.screenshot({ path: `${ART}/web-390-embocar.png` });
-    await page.click("#play-hit");
+    await page.click("#play-hole-out");
     await page.waitForSelector("#play-next", { timeout: 15000 });
     assert.equal(puttShots.at(-1)?.result, "holed");
     assert.equal(puttShots.filter(s => s.club === "Putter").length, 2);

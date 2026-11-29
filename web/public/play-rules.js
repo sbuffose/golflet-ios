@@ -355,26 +355,31 @@ function puttFeet(meters) {
     return Math.round(meters * 3.28084);
 }
 const M_PER_FT = 0.3048;
-const M_PER_IN = 0.0254;
-/** On the green the hole is in feet, or in inches under 3 ft. Under one inch is the cup. */
+/** On the green the hole is in whole feet. Under 1 ft it is whole centimetres. Under 1 cm is the cup. */
 function greenToHole(meters) {
     if (!Number.isFinite(meters) || meters < 0)
         return null;
-    const inches = Math.round(meters / M_PER_IN);
-    if (inches < 1)
-        return { text: "En el hoyo", unit: "cup", n: 0 };
-    if (meters / M_PER_FT < 3 - 1e-6)
-        return { text: `${inches} in`, unit: "in", n: inches };
-    const feet = Math.round(meters / M_PER_FT);
-    return { text: `${feet} ft`, unit: "ft", n: feet };
+    const feet = meters / M_PER_FT;
+    if (feet < 1 - 1e-9) {
+        const cm = Math.round(meters * 100);
+        if (cm < 1)
+            return { text: "En el hoyo", unit: "cup", n: 0 };
+        return { text: `${cm} cm`, unit: "cm", n: cm };
+    }
+    const n = Math.round(feet);
+    return { text: `${n} ft`, unit: "ft", n };
 }
 /** The ball is in the cup. Any greater distance is still a shot in play. */
 function inTheCup(meters) {
     return greenToHole(meters)?.unit === "cup";
 }
-/** Under 3 ft, and not already in the cup, the player can hole or concede the next stroke. */
+/** Under 3 ft, and not already in the cup, the player can concede the next stroke. */
 function shortPutt(meters) {
-    return greenToHole(meters)?.unit === "in";
+    if (!Number.isFinite(meters) || meters < 0)
+        return false;
+    if (inTheCup(meters))
+        return false;
+    return meters / M_PER_FT < 3 - 1e-6;
 }
 /**
  * Closing while the ball is still out adds the putt that has not been played.
@@ -608,7 +613,7 @@ function ringContains(point, ring) {
     return inside;
 }
 /**
- * Yards off the green, even with the putter. Feet and inches only when the origin is the green,
+ * Yards off the green, even with the putter. Feet, or centimetres under 1 ft, only when the origin is the green,
  * or when the player typed the putt. A long shot whose stored lie is the landing is not a putt.
  */
 function shotDistanceLabel(shot) {

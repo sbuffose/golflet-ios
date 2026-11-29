@@ -209,7 +209,6 @@
         recovery: !!m.recovery,
       }));
     };
-    const followPutt = () => S.track.phase === 'tracking' && !S.done && !!(R().puttFollowsMiss && R().puttFollowsMiss(strokeFacts()));
     const cupDistance = () => {
       const ball = ballLL();
       const cup = cupLL();
@@ -383,10 +382,10 @@
     const setMapButtons = on => {
       const allow = !!on && !S.busy && !S.moving;
       const teeNeedsDrag = S.track.phase === 'confirmTee' && !S.panned && (!verifiedTee() || (!!verifiedFlag() && !spanOk()));
-      for (const id of ['play-set', 'play-hit', 'play-mark']) {
+      for (const id of ['play-set', 'play-hit', 'play-hole-out']) {
         const b = el.querySelector('#' + id);
         if (!b) continue;
-        b.disabled = !allow || (id === 'play-hit' && !!S.live?.ended_at) || (id === 'play-set' && teeNeedsDrag);
+        b.disabled = !allow || ((id === 'play-hit' || id === 'play-hole-out') && !!S.live?.ended_at) || (id === 'play-set' && teeNeedsDrag);
       }
     };
     const showMapBanner = (on, placeholder) => {
@@ -1089,7 +1088,7 @@
       const cupSpot = cupLL();
       const ballToCup = ballSpot && cupSpot ? hav(ballSpot, cupSpot) : null;
       const offerFinish = putting() && ballToCup != null && R().shortPutt && R().shortPutt(ballToCup);
-      const holeNext = followPutt();
+      const onGreen = putting();
       const choices = teeChoices();
       const teeFace = (() => {
         const picked = choices.find(b => b.name === S.teeName);
@@ -1162,20 +1161,19 @@
           ${S.teeSource === 'jugador' ? `<p class="tk-player" id="tk-player">Salida confirmada por vos. No es una medida.</p>` : ''}
           ${S.flagSource === 'jugador' ? `<p class="tk-player" id="tk-flag-player">Hoyo confirmado por vos. No es una medida.</p>` : ''}
           ${S.msg ? `<p class="tk-msg" id="${S.msg.startsWith('Hoyo cerrado') ? 'play-conceded' : 'tk-msg'}">${esc(S.msg)}</p>` : ''}
-          ${offerFinish ? `<div class="tk-finish"><button type="button" id="play-hole-out">Embocar (+1)</button><button type="button" id="play-concede">Dada</button></div>` : ''}
+          ${offerFinish ? `<div class="tk-finish"><button type="button" id="play-concede">Dada</button></div>` : ''}
           <div class="tk-acts">
             <div class="tk-play">
               ${clubTile}
               ${setup ? `<button type="button" class="tk-cancel" id="play-cancel">CANCEL</button><button type="button" class="tk-enter" id="play-set" disabled>SET</button>` : ''}
               ${!setup && (phase === 'penaltyWhere' || phase === 'relief' || phase === 'drop') ? `<button type="button" class="tk-cancel" id="play-cancel">CANCEL</button>` : ''}
               ${((retro && phase === 'drop' && !S.waterDrop) || (!retro && setPhase)) ? `<button type="button" class="tk-enter" id="play-set" disabled>SET</button>` : ''}
-              ${!S.done && !setPhase && phase !== 'relief' ? `<button type="button" class="tk-enter" id="play-hit" disabled data-act="${holeNext ? 'hole' : 'mark'}" aria-label="${holeNext ? 'Embocar' : 'ENTER'}">${holeNext ? 'Embocar' : 'ENTER'}</button>` : ''}
+              ${onGreen && !S.done ? `<div class="tk-puttacts"><button type="button" class="tk-enter" id="play-hit" disabled data-act="mark" aria-label="ENTER">ENTER</button><button type="button" class="tk-holebtn" id="play-hole-out" disabled aria-label="Embocar">Embocar</button></div>` : (!S.done && !setPhase && phase !== 'relief' ? `<button type="button" class="tk-enter" id="play-hit" disabled data-act="mark" aria-label="ENTER">ENTER</button>` : '')}
             </div>
             <div class="tk-rounds">
               ${(marking || phase === 'relief' || phase === 'drop') && S.track.marks.length ? `<button type="button" class="tk-round" id="play-undo" aria-label="Deshacer"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8.5 7.5H4.5V3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 8.2A8 8 0 1 1 6.4 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>` : ''}
               ${(phase === 'tracking' || S.done) ? `<div class="tk-penwrap"><button type="button" class="tk-round tk-pen" id="play-penalty" aria-haspopup="menu" aria-expanded="false" aria-controls="play-pen-menu" aria-label="Penalidad">P+1</button><div class="tk-penmenu" id="play-pen-menu" role="menu" hidden><button type="button" id="play-pen-stroke" role="menuitem">Penalidad +1</button>${marking ? '<button type="button" id="play-water" role="menuitem">Tiré al agua</button><button type="button" id="play-lost" role="menuitem">Pelota perdida / fuera de límites</button><button type="button" id="play-lost-prov" role="menuitem">Pelota perdida · jugué la provisional</button>' : ''}</div></div>` : ''}
               ${(marking || (!retro && phase === 'tracking')) && !S.done ? `<button type="button" class="tk-round" id="play-good" aria-label="A buena, golpe de recuperación">A buena</button>` : ''}
-              ${holeNext ? `<button type="button" class="tk-round" id="play-mark" aria-label="Marcar dónde quedó el putt">Marcar</button>` : ''}
               ${phase === 'relief' && waterRelief ? `<button type="button" class="tk-ghost" id="play-water-side">Drop al costado</button><button type="button" class="tk-ghost" id="play-water-back">Drop atrás en la línea</button><button type="button" class="tk-ghost" id="play-water-replay">Repetir desde donde pegué</button>` : ''}
               ${phase === 'relief' && !waterRelief ? `<button type="button" class="tk-ghost" id="play-reload">Otra vez</button><button type="button" class="tk-ghost" id="play-drop">Drop</button>` : ''}
               ${marking && !hasGreenPoly() && !originOnGreen() ? `<button type="button" class="tk-ghost tk-side" id="play-lie">En el green</button>` : ''}
@@ -1612,7 +1610,7 @@
       const from = S.track.ball || S.track.tee;
       const cup = cupLL();
       if (!from || !cup || S.track.phase !== 'tracking') return;
-      const club = putterChoice();
+      const club = clubNow() || putterChoice();
       const out = R().trackEnter(S.track, cup, club, true, true);
       if (!out.recorded) return;
       S.busy = true;

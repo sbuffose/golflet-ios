@@ -69,6 +69,7 @@ test("el putter fuera del green mide yardas y adentro del polígono usa pies", (
   assert.equal(away.kind, "yards");
   assert.match(away.text, / yd$/);
   assert.equal(away.text.includes("ft"), false);
+  assert.equal(away.text.includes("cm"), false);
   const putt = shotDistanceLabel({
     club: "Putter",
     lie: ringContains(on, ring) ? "green" : null,
@@ -82,6 +83,16 @@ test("el putter fuera del green mide yardas y adentro del polígono usa pies", (
   });
   assert.equal(confirmed.kind, "putt");
   assert.match(confirmed.text, / ft$/);
+  const yards22 = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 22 * 0.9144 });
+  assert.equal(yards22.text, "66 ft");
+  assert.equal(yards22.kind, "putt");
+  const wasInches = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.38 });
+  assert.equal(wasInches.text, "1 ft");
+  const underFoot = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.99 * 0.3048 });
+  assert.equal(underFoot.text, "30 cm");
+  assert.equal(shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.25 }).text, "25 cm");
+  assert.equal(yards22.text.includes("in"), false);
+  assert.equal(underFoot.text.includes("in"), false);
 });
 
 test("los putts salen del green y el centro no completa el hoyo", () => {

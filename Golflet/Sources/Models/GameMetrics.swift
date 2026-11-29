@@ -420,7 +420,7 @@ enum GameMetricsCopy {
         return "—"
     }
 
-    static let flagHowPutting = "Desde donde marcaste el primer putt hasta la bandera de ese día, en pies o en pulgadas si queda a menos de 3 ft: la que cargó el club, la que marcaste vos o la que marcó otro jugador. Si nadie la marcó, al centro del green."
+    static let flagHowPutting = "Desde donde marcaste el primer putt hasta la bandera de ese día, en pies o en centímetros si queda a menos de 1 ft: la que cargó el club, la que marcaste vos o la que marcó otro jugador. Si nadie la marcó, al centro del green."
 
     static func flagSource(_ value: String?) -> String {
         switch value {
