@@ -50,10 +50,20 @@
   const gridName = c => {
     const label = clubLabel(c);
     if (!label) return '';
-    const deg = label.match(/(\d+)\s*°/);
-    if (deg) return `${deg[1]}°`;
+    const deg = label.match(/(\d+(?:[.,]\d+)?)\s*°/);
+    if (deg) return `${deg[1].replace('.', ',')}°`;
     if (/^pw$/i.test(String(c || '').trim()) || /^pitching wedge$/i.test(label)) return 'PW';
     return label;
+  };
+  const wedgeFamily = label => {
+    const t = clubLabel(label);
+    if (/^gap\b/i.test(t)) return 'Gap';
+    if (/^sand\b/i.test(t)) return 'Sand';
+    if (/^lob\b/i.test(t)) return 'Lob';
+    if (/^approach\b/i.test(t)) return 'Approach';
+    if (/^pw$|^pitching\b/i.test(t)) return 'PW';
+    if (/wedge/i.test(t)) return t.replace(/\s*wedge$/i, '').trim();
+    return '';
   };
   const clubIsPutt = club => {
     const raw = String(club || '').trim();
@@ -499,7 +509,7 @@
         o += `<g class="tk-shot-mark${lost}"${dataN} data-lost="${m.lost ? '1' : '0'}" data-lat="${m.at.lat}" data-lng="${m.at.lng}"><circle class="tk-dot" cx="${x}" cy="${y}" r="${r}"/>${text}</g>`;
       };
       const shotPill = (x, y, m, from) => {
-        const name = m.lost ? 'Perdida' : (clubLabel(m.club) || 'Golpe');
+        const name = m.lost ? 'Perdida' : (m.water ? `${chipName(m.club)} · al agua` : (chipName(m.club) || 'Golpe'));
         let dist = '';
         if (from && m.at && !m.lost) {
           const meters = hav(from, m.at);
@@ -655,9 +665,12 @@
           play = { ...start };
         }
         afterPenalty = false;
+        const prevSaved = i > 0 ? saved[i - 1] : null;
         marks.push({
           id: s.id || i, n: i + 1, lat: end ? end.lat : null, lng: end ? end.lng : null, club: penalty ? null : (s.club || null),
-          countsStroke: true, holed: s.result === 'holed', penalty, drop: false, lost: s.result === 'lost', recovery: s.intent === 'recovery', provisional: false, originGreen: s.lie === 'green',
+          countsStroke: true, holed: s.result === 'holed', penalty, drop: false, lost: s.result === 'lost', water: s.result === 'water' || !!(penalty && prevSaved && prevSaved.result === 'water'),
+          fromLat: Number(s.lat), fromLng: Number(s.lng),
+          recovery: s.intent === 'recovery', provisional: false, originGreen: s.lie === 'green',
         });
         if (penalty) afterPenalty = true;
         else if (end) play = { ...end };
@@ -779,7 +792,10 @@
         return aimChip(travel, left, here, cup);
       }
       if (phase === 'confirmTee' || phase === 'confirmFlag' || phase === 'drop' || phase === 'penaltyWhere' || phase === 'relief') {
-        return `<b>${esc(PROMPT[phase])}</b>${meters != null && phase !== 'confirmTee' ? `<small class="num">${(yd(meters) ?? '—')} yd al hoyo</small>` : ''}`;
+        const last = (S.track.marks || [])[(S.track.marks || []).length - 1];
+        const phrase = phase === 'relief' && last && last.water && last.penalty ? 'Al agua. Elegí cómo seguir'
+          : (phase === 'drop' && S.waterDrop ? 'Arrastrá el drop y confirmá con ENTER' : PROMPT[phase]);
+        return `<b>${esc(phrase)}</b>${meters != null && phase !== 'confirmTee' ? `<small class="num">${(yd(meters) ?? '—')} yd al hoyo</small>` : ''}`;
       }
       if (inCup) return `<b class="tk-holeflash">En el hoyo</b>`;
       return aimChip(flown == null ? '' : `${flown} yd`, meters == null ? '' : `${yd(meters)} yd al hoyo`, here, cup);
@@ -857,7 +873,7 @@
       const gear = window.GolfletGear;
       const stamped = /^(driver|fairway|hybrid|iron|wedge|putter)$/.test(String(row.category || '')) ? row.category : '';
       const face = stamped || clubFace(id, label);
-      const thumb = gear && typeof gear.thumb === 'function' ? gear.thumb(row.brand || '', row.model || row.model_name || '', face) : { src: `/clubs/silhouettes/${face}.svg`, kind: 'silhouette' };
+      const thumb = gear && typeof gear.thumb === 'function' ? gear.thumb(row.brand || '', row.model || row.model_name || '', face, row.finish || '') : { src: `/clubs/silhouettes/${face}.svg`, kind: 'silhouette' };
       const out = thumb && thumb.src ? thumb : { src: `/clubs/silhouettes/${face}.svg`, kind: 'silhouette' };
       return { src: out.src, kind: out.kind || '', face };
     };
@@ -895,6 +911,19 @@
       const n = row && (row.carry || row.total);
       return n ? `${n} yd` : '';
     };
+    const wedgeLoftText = c => {
+      if (!c || clubFace(c.id, c.label) !== 'wedge') return '';
+      const row = bagRow(c.id) || {};
+      const n = Number(String(row.loft ?? '').replace(',', '.'));
+      if (!Number.isFinite(n) || n < 5 || n > 70) return '';
+      const rounded = Math.round(n * 2) / 2;
+      return `${String(rounded).replace('.', ',')}°`;
+    };
+    const chipName = code => {
+      const label = clubLabel(code) || code || '—';
+      const loft = wedgeLoftText({ id: code, label });
+      return loft || label;
+    };
     const render = () => {
       stopCam();
       const rec = holeRec(), par = rec.par || gpsHole()?.par, hcp = rec.hcp || gpsHole()?.hcp;
@@ -903,8 +932,10 @@
       const cardYd = pickedTee && pickedTee.yards != null ? `${pickedTee.yards} yd` : (R().yardLabel ? R().yardLabel(rec.yards != null ? rec.yards : gpsHole()?.yards) : '');
       const phase = S.track.phase;
       const pen = phase === 'penaltyWhere' || phase === 'relief' || phase === 'drop';
-      const setPhase = phase === 'confirmTee' || phase === 'confirmFlag' || phase === 'drop';
-      const marks = S.track.marks.length ? S.track.marks : S.shots.filter(s => s.hole === S.hole).map((s, i) => ({ id: s.id || i, club: s.club, countsStroke: s.result !== 'penalty', holed: s.result === 'holed', penalty: s.result === 'penalty' || s.result === 'water', drop: false }));
+      const lastMark = (S.track.marks || [])[(S.track.marks || []).length - 1];
+      const waterRelief = !!(lastMark && lastMark.penalty && lastMark.water);
+      const setPhase = phase === 'confirmTee' || phase === 'confirmFlag' || (phase === 'drop' && !S.waterDrop);
+      const marks = S.track.marks.length ? S.track.marks : S.shots.filter(s => s.hole === S.hole).map((s, i) => ({ id: s.id || i, club: s.club, countsStroke: s.result !== 'penalty', holed: s.result === 'holed', penalty: s.result === 'penalty', drop: false, water: s.result === 'water', lost: s.result === 'lost' }));
       const bag = R().bagClubs ? R().bagClubs(S.bag) : [];
       const showClub = (retro ? phase === 'tracking' && !S.done : phase === 'tracking');
       clubChoices = [];
@@ -934,11 +965,16 @@
       const shownClub = picked || clubChoices.find(c => c.id === S.suggest);
       const clubCell = (c, extra) => {
         const yards = tileYards(c);
+        const loft = wedgeLoftText(c);
+        const family = loft ? wedgeFamily(c.label) : '';
+        const title = loft || gridName(c.label);
         const raw = String(extra || '');
         const ring = /\bon\b/.test(raw) ? 'on' : (/\bsug\b/.test(raw) ? 'sug' : '');
-        return `<li><button type="button" data-club="${esc(c.id)}" class="${ring}" aria-label="${esc(clubLabel(c.label))}">${faceImg(c.id, c.label)}<b>${esc(gridName(c.label))}</b>${yards ? `<small>${esc(yards)}</small>` : ''}</button></li>`;
+        return `<li><button type="button" data-club="${esc(c.id)}" class="${ring}" aria-label="${esc(clubLabel(c.label))}">${faceImg(c.id, c.label)}<b class="${loft ? 'tk-deg' : ''}">${esc(title)}</b>${family ? `<small class="tk-wedge">${esc(family)}</small>` : ''}${yards ? `<small>${esc(yards)}</small>` : ''}</button></li>`;
       };
-      const tileName = shownClub ? gridName(shownClub.label) : 'Palo';
+      const tileLoft = shownClub ? wedgeLoftText(shownClub) : '';
+      const tileFamily = tileLoft && shownClub ? wedgeFamily(shownClub.label) : '';
+      const tileName = shownClub ? (tileLoft || gridName(shownClub.label)) : 'Palo';
       const tileAria = shownClub ? clubLabel(shownClub.label) : 'Palo';
       const tileYd = shownClub ? tileYards(shownClub) : '';
       const editRow = S.editN ? (S.saved || []).filter(s => Number(s.hole) === Number(S.hole))[S.editN - 1] : null;
@@ -949,7 +985,7 @@
       // same sheet. A second list inside the editor never saw the finger.
       const sheetTitle = S.buenaPick ? 'Palo del golpe a buena' : 'Palo';
       const clubSheet = (showClub || S.pickClub || S.buenaPick || S.editN) ? `<div class="tk-sheet" id="play-club-sheet" hidden role="dialog" aria-modal="true" aria-label="Palos"><div class="tk-sheetcard"><button type="button" class="tk-sheetx" id="play-club-close" aria-label="Cerrar">✕</button><p class="tk-sheetk">${esc(sheetTitle)}</p><ul class="tk-clublist" id="play-club-list" role="listbox" hidden>${clubButtons}</ul></div></div>` : '';
-      const clubTile = showClub ? `<div class="tk-club"><button type="button" class="tk-clubtile" id="play-club-tile" aria-haspopup="dialog" aria-label="${esc(tileAria)}">${faceImg(shownClub ? shownClub.id : '', shownClub ? shownClub.label : '')}<span><b>${esc(tileName)}</b>${tileYd ? `<small>${esc(tileYd)}</small>` : ''}</span></button><select id="play-club" aria-label="Palo">${clubBlank}${clubChoices.map(c => `<option value="${esc(c.id)}" ${S.club === c.id ? 'selected' : ''}>${esc(clubLabel(c.label))}</option>`).join('')}</select></div>` : '';
+      const clubTile = showClub ? `<div class="tk-club"><button type="button" class="tk-clubtile" id="play-club-tile" aria-haspopup="dialog" aria-label="${esc(tileAria)}">${faceImg(shownClub ? shownClub.id : '', shownClub ? shownClub.label : '')}<span><b class="${tileLoft ? 'tk-deg' : ''}">${esc(tileName)}</b>${tileFamily ? `<small class="tk-wedge">${esc(tileFamily)}</small>` : ''}${tileYd ? `<small>${esc(tileYd)}</small>` : ''}</span></button><select id="play-club" aria-label="Palo">${clubBlank}${clubChoices.map(c => `<option value="${esc(c.id)}" ${S.club === c.id ? 'selected' : ''}>${esc(clubLabel(c.label))}</option>`).join('')}</select></div>` : '';
       const hs = retro ? null : S.strat?.holes?.find(x => x.hole === S.hole);
       const here = fromCenter();
       const name = esc(S.live?.course || S.live?.vm_course || S.course?.course || 'Golflet');
@@ -1005,9 +1041,11 @@
           if (landed && prevKnown && hav(prevKnown, landed) > 3) prevKnown = landed;
         }
         const lost = s.result === 'lost';
+        const water = s.result === 'water';
         const recovery = s.intent === 'recovery';
-        const distance = lost || penalty || !label.text || label.kind === 'penalty' || label.text === 'En el hoyo' ? '' : label.text;
-        return { id: s.id, club: penalty ? 'Penalidad' : (lost ? 'Perdida' : (clubLabel(s.club) || s.club || '—')), yards: distance, unknown: !lost && !penalty && !finish && label.kind === 'missing', n: i + 1, abuenatag: recovery, finish };
+        const distance = lost || penalty || water || !label.text || label.kind === 'penalty' || label.text === 'En el hoyo' ? '' : label.text;
+        const named = chipName(s.club);
+        return { id: s.id, club: penalty ? 'Penalidad' : (lost ? 'Perdida' : (water ? `${named} · al agua` : named)), yards: distance, unknown: !lost && !penalty && !water && !finish && label.kind === 'missing', n: i + 1, abuenatag: recovery, finish };
       });
       let liveNo = 0;
       const railSource = savedRail.length ? savedRail : S.track.marks.filter(m => m.countsStroke).map(m => {
@@ -1017,7 +1055,8 @@
         const onGreen = hasGreenPoly() ? !!(prev && lieAt(prev) === 'green') : !!m.originGreen;
         const span = onGreen && meters != null && R().greenToHole ? R().greenToHole(meters) : null;
         const dist = m.penalty || m.lost ? '' : (span ? (span.unit === 'cup' ? '' : span.text) : (meters == null ? '' : `${yd(meters)} yd`));
-        return { id: m.id, club: m.lost ? 'Perdida' : m.penalty ? 'Penalidad +1' : (onGreen ? `Putt ${liveNo}` : (clubLabel(m.club) || m.club || '—')), yards: dist, unknown: !m.penalty && !m.lost && !R().knownPoint(m.lat, m.lng), n: liveNo, abuenatag: !!m.recovery };
+        const named = chipName(m.club);
+        return { id: m.id, club: m.water && !m.penalty ? `${named} · al agua` : (m.lost ? 'Perdida' : m.penalty ? (m.water ? 'Penalidad' : 'Penalidad +1') : (onGreen ? `Putt ${liveNo}` : named)), yards: dist, unknown: !m.penalty && !m.lost && !m.water && !R().knownPoint(m.lat, m.lng), n: liveNo, abuenatag: !!m.recovery };
       });
       const railOpen = S.railHole === S.hole && !!S.railOpen;
       const railMany = !S.done && railSource.length > 3;
@@ -1068,7 +1107,7 @@
       const editingShot = S.editN ? holeShots()[S.editN - 1] : null;
       const editBits = [`Golpe ${S.editN}`];
       if (editingShot) {
-        const clubName = editingShot.result === 'penalty' ? 'Penalidad' : editingShot.result === 'lost' ? 'Perdida' : (clubLabel(editingShot.club) || editingShot.club || '');
+        const clubName = editingShot.result === 'penalty' ? 'Penalidad' : editingShot.result === 'lost' ? 'Perdida' : editingShot.result === 'water' ? `${chipName(editingShot.club)} · al agua` : (chipName(editingShot.club) || '');
         if (clubName) editBits.push(String(clubName));
         const meters = Number(editingShot.distance_m);
         const start = R().knownPoint(editingShot.lat, editingShot.lng);
@@ -1129,16 +1168,16 @@
               ${clubTile}
               ${setup ? `<button type="button" class="tk-cancel" id="play-cancel">CANCEL</button><button type="button" class="tk-enter" id="play-set" disabled>SET</button>` : ''}
               ${!setup && (phase === 'penaltyWhere' || phase === 'relief' || phase === 'drop') ? `<button type="button" class="tk-cancel" id="play-cancel">CANCEL</button>` : ''}
-              ${(retro && phase === 'drop') || (!retro && setPhase) ? `<button type="button" class="tk-enter" id="play-set" disabled>SET</button>` : ''}
+              ${((retro && phase === 'drop' && !S.waterDrop) || (!retro && setPhase)) ? `<button type="button" class="tk-enter" id="play-set" disabled>SET</button>` : ''}
               ${!S.done && !setPhase && phase !== 'relief' ? `<button type="button" class="tk-enter" id="play-hit" disabled data-act="${holeNext ? 'hole' : 'mark'}" aria-label="${holeNext ? 'Embocar' : 'ENTER'}">${holeNext ? 'Embocar' : 'ENTER'}</button>` : ''}
             </div>
             <div class="tk-rounds">
-              ${marking && S.track.marks.length ? `<button type="button" class="tk-round" id="play-undo" aria-label="Deshacer"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8.5 7.5H4.5V3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 8.2A8 8 0 1 1 6.4 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>` : ''}
-              ${(phase === 'tracking' || S.done) ? `<div class="tk-penwrap"><button type="button" class="tk-round tk-pen" id="play-penalty" aria-haspopup="menu" aria-expanded="false" aria-controls="play-pen-menu" aria-label="Penalidad">P+1</button><div class="tk-penmenu" id="play-pen-menu" role="menu" hidden><button type="button" id="play-pen-stroke" role="menuitem">Penalidad +1</button>${marking ? '<button type="button" id="play-lost" role="menuitem">Pelota perdida / fuera de límites</button><button type="button" id="play-lost-prov" role="menuitem">Pelota perdida · jugué la provisional</button>' : ''}</div></div>` : ''}
+              ${(marking || phase === 'relief' || phase === 'drop') && S.track.marks.length ? `<button type="button" class="tk-round" id="play-undo" aria-label="Deshacer"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8.5 7.5H4.5V3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 8.2A8 8 0 1 1 6.4 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>` : ''}
+              ${(phase === 'tracking' || S.done) ? `<div class="tk-penwrap"><button type="button" class="tk-round tk-pen" id="play-penalty" aria-haspopup="menu" aria-expanded="false" aria-controls="play-pen-menu" aria-label="Penalidad">P+1</button><div class="tk-penmenu" id="play-pen-menu" role="menu" hidden><button type="button" id="play-pen-stroke" role="menuitem">Penalidad +1</button>${marking ? '<button type="button" id="play-water" role="menuitem">Tiré al agua</button><button type="button" id="play-lost" role="menuitem">Pelota perdida / fuera de límites</button><button type="button" id="play-lost-prov" role="menuitem">Pelota perdida · jugué la provisional</button>' : ''}</div></div>` : ''}
               ${(marking || (!retro && phase === 'tracking')) && !S.done ? `<button type="button" class="tk-round" id="play-good" aria-label="A buena, golpe de recuperación">A buena</button>` : ''}
               ${holeNext ? `<button type="button" class="tk-round" id="play-mark" aria-label="Marcar dónde quedó el putt">Marcar</button>` : ''}
-              ${!retro && phase === 'relief' ? `<button type="button" class="tk-ghost" id="play-reload">Otra vez</button><button type="button" class="tk-ghost" id="play-drop">Drop</button>` : ''}
-              ${retro && (phase === 'relief') ? `<button type="button" class="tk-ghost" id="play-reload">Otra vez</button><button type="button" class="tk-ghost" id="play-drop">Drop</button>` : ''}
+              ${phase === 'relief' && waterRelief ? `<button type="button" class="tk-ghost" id="play-water-side">Drop al costado</button><button type="button" class="tk-ghost" id="play-water-back">Drop atrás en la línea</button><button type="button" class="tk-ghost" id="play-water-replay">Repetir desde donde pegué</button>` : ''}
+              ${phase === 'relief' && !waterRelief ? `<button type="button" class="tk-ghost" id="play-reload">Otra vez</button><button type="button" class="tk-ghost" id="play-drop">Drop</button>` : ''}
               ${marking && !hasGreenPoly() && !originOnGreen() ? `<button type="button" class="tk-ghost tk-side" id="play-lie">En el green</button>` : ''}
               ${marking && (hasGreenPoly() || originOnGreen()) ? `<button type="button" class="tk-round" id="play-flag-chip">Bandera</button>` : ''}
               ${teeBar}
@@ -1601,6 +1640,60 @@
       }
       S.holdCam = false;
     };
+    const postWater = async (here, club) => {
+      const from = S.track.ball || S.track.tee;
+      if (!here || !from || !R().trackWater || S.track.phase !== 'tracking') return;
+      S.busy = true;
+      S.holdCam = true;
+      try {
+        const ids = [];
+        const shotId = await postShot(here, 'water', from, club);
+        if (shotId) ids.push(shotId);
+        const penId = await postShot(from, 'penalty', from, null);
+        if (penId) ids.push(penId);
+        if (!S.alive) return;
+        S.track = numbered(R().trackWater(S.track, here, club || null));
+        S.waterPair = ids;
+        S.penaltyShotId = penId || null;
+        S.waterDrop = false;
+        S.msg = '';
+        S.frame = 'play';
+      } catch (e) { if (S.alive) S.msg = e.message || 'No se pudo marcar el agua.'; }
+      S.busy = false;
+      S.holdCam = false;
+      if (S.alive) render();
+    };
+    const parkAt = ll => {
+      if (!ll || !R().knownPoint(ll.lat, ll.lng)) return;
+      const p = proj(ll.lat, ll.lng);
+      S.cam.cx = p[0]; S.cam.cy = p[1];
+      S.panned = true; S.adjusted = true;
+    };
+    const beginWaterDrop = kind => {
+      if (!R().waterDropPoint || !R().trackDrop) return;
+      const shot = [...(S.track.marks || [])].reverse().find(m => m.water && !m.penalty);
+      const origin = shot && Number.isFinite(shot.fromLat) && Number.isFinite(shot.fromLng) ? { lat: shot.fromLat, lng: shot.fromLng } : (S.track.tee || S.track.ball);
+      const end = shot && R().knownPoint(shot.lat, shot.lng) ? { lat: shot.lat, lng: shot.lng } : fromCenter();
+      if (!origin || !end) return;
+      const rings = ((cmapHole() && cmapHole().water) || []).map(w => (w.polygon || []).map(asLL).filter(Boolean)).filter(r => r.length >= 3);
+      const spot = R().waterDropPoint(kind, origin, end, cupLL(), rings);
+      S.track = R().trackDrop(S.track);
+      S.waterDrop = true;
+      parkAt(spot);
+      S.msg = '';
+      render();
+    };
+    const replayWater = () => {
+      if (!R().trackWaterReplay) return;
+      S.track = R().trackWaterReplay(S.track);
+      S.waterDrop = false;
+      S.msg = '';
+      S.frame = 'play';
+      S.panned = false;
+      S.adjusted = false;
+      fitCam();
+      render();
+    };
     const commit = async () => {
       if (!S.alive || S.busy || S.live?.ended_at || S.done || !S.mapReady) return;
       const here = fromCenter();
@@ -1619,6 +1712,7 @@
         if (phase === 'confirmTee') S.teeSource = verifiedTee() ? 'catalogo' : 'jugador';
         if (phase === 'confirmFlag') S.flagSource = verifiedFlag() ? 'catalogo' : 'jugador';
         const placed = R().trackSet(S.track, here);
+        S.waterDrop = false;
         if (phase === 'confirmTee' && S.suggestedPin) {
           S.track = { ...placed, flag: { ...S.suggestedPin }, phase: 'tracking' };
           S.frame = 'play';
@@ -1648,6 +1742,10 @@
       const cup = cupLL();
       const meters = cup ? hav(here, cup) : null;
       const inCup = meters != null && R().inTheCup && R().inTheCup(meters);
+      if (phase === 'tracking' && !inCup && lieAt(here) === 'water') {
+        await postWater(here, clubNow());
+        return;
+      }
       S.puttMeters = null;
       const from = S.track.ball || S.track.tee;
       const club = clubNow();
@@ -1697,7 +1795,7 @@
       if (n < 1 || n > 18 || S.busy) return;
       if (retro) {
         if (!S.alive) return;
-        S.hole = n; S.panned = false; S.msg = ''; S.penaltyShotId = null; S.history = false; S.done = false; S.reopen = false; S.editN = 0; S.pickClub = false; S.buenaPick = false; S.moveShot = false; S.editPoint = ''; S.aimLL = null; S.askDel = false; S.teeSource = ''; S.teeName = ''; S.moveTee = false; S.teeOpen = false; S.flagSource = '';
+        S.hole = n; S.panned = false; S.msg = ''; S.penaltyShotId = null; S.waterPair = null; S.waterDrop = false; S.history = false; S.done = false; S.reopen = false; S.editN = 0; S.pickClub = false; S.buenaPick = false; S.moveShot = false; S.editPoint = ''; S.aimLL = null; S.askDel = false; S.teeSource = ''; S.teeName = ''; S.moveTee = false; S.teeOpen = false; S.flagSource = '';
         S.clubChosen = false;
         S.club = '';
         S.playerLie = ''; S.lieBall = null; S.holeIntent = false; S.puttDraft = ''; S.clubAuto = ''; S.clubBefore = '';
@@ -1717,43 +1815,44 @@
         const r = await api(`/api/live-rounds/${encodeURIComponent(S.id)}`, { method: 'PATCH', body: JSON.stringify({ current_hole: n }) });
         S.live = r.live_round || S.live;
       } catch (e) { /* the local hole still moves */ }
-      S.hole = n; S.track = R().trackNew(); S.panned = false; S.msg = ''; S.penaltyShotId = null; S.teeSource = ''; S.teeName = ''; S.moveTee = false; S.teeOpen = false; S.flagSource = '';
+      S.hole = n; S.track = R().trackNew(); S.panned = false; S.msg = ''; S.penaltyShotId = null; S.waterPair = null; S.waterDrop = false; S.teeSource = ''; S.teeName = ''; S.moveTee = false; S.teeOpen = false; S.flagSource = '';
       restoreSalida();
       fitCam(); S.busy = false; render();
     };
 
     const cancelRelief = async () => {
       const phase = S.track.phase;
-      if (retro) {
-        S.track = R().trackCancel(S.track);
-        if ((phase === 'relief' || phase === 'drop') && S.penaltyShotId && typeof H.onUndo === 'function') {
-          try {
-            const shots = await H.onUndo(S.penaltyShotId);
-            if (!S.alive || shots == null) return;
-            if (Array.isArray(shots)) S.saved = shots;
-          } catch (e) { if (!S.alive) return; S.msg = e.message || 'No se pudo deshacer la penalidad.'; }
-        }
-        if (!S.alive) return;
-        S.penaltyShotId = null;
-        render();
-        return;
-      }
+      const ids = (S.waterPair && S.waterPair.length ? S.waterPair : (S.penaltyShotId ? [S.penaltyShotId] : [])).slice().reverse();
       S.track = R().trackCancel(S.track);
-      if ((phase === 'relief' || phase === 'drop') && S.penaltyShotId) {
-        try {
-          const r = await api(`/api/shots/${encodeURIComponent(S.penaltyShotId)}`, { method: 'DELETE' });
-          S.shots = r.shots || S.shots.filter(s => s.id !== S.penaltyShotId);
-        } catch (e) { S.msg = e.message || 'No se pudo deshacer la penalidad.'; }
-        S.penaltyShotId = null;
+      S.waterDrop = false;
+      S.waterPair = null;
+      S.penaltyShotId = null;
+      if (phase === 'relief' || phase === 'drop') {
+        if (retro && typeof H.onUndo === 'function') {
+          try {
+            for (const id of ids) {
+              const shots = await H.onUndo(id);
+              if (!S.alive || shots == null) return;
+              if (Array.isArray(shots)) S.saved = shots;
+            }
+          } catch (e) { if (S.alive) S.msg = e.message || 'No se pudo deshacer la penalidad.'; }
+        } else if (!retro) {
+          for (const id of ids) {
+            try {
+              const r = await api(`/api/shots/${encodeURIComponent(id)}`, { method: 'DELETE' });
+              S.shots = r.shots || S.shots.filter(s => s.id !== id);
+            } catch (e) { S.msg = e.message || 'No se pudo deshacer la penalidad.'; }
+          }
+        }
       }
-      render();
+      if (S.alive) render();
     };
 
     const undoLast = async () => {
       if (!S.alive || S.undoing || !S.track.marks.length) return;
       const last = S.track.marks[S.track.marks.length - 1];
       const prev = S.track.marks[S.track.marks.length - 2];
-      const span = last.provisional ? 3 : (last.penalty && prev && prev.lost ? 2 : (last.lost ? 2 : 1));
+      const span = R().trackUndoSpan ? R().trackUndoSpan(S.track.marks) : (last.provisional ? 3 : (last.penalty && prev && (prev.lost || prev.water) ? 2 : (last.lost || last.water ? 2 : 1)));
       const marks = S.track.marks.slice(0, -span);
       const ball = playingPoint(marks);
       if (last.drop) {
@@ -1999,6 +2098,17 @@
         S.busy = false;
         if (S.alive) render();
       };
+      const waterBtn = el.querySelector('#play-water');
+      if (waterBtn) waterBtn.onclick = () => {
+        const here = fromCenter();
+        const club = clubNow();
+        if (!here) return;
+        if (!club) { S.msg = 'Elegí un palo.'; render(); return; }
+        postWater(here, club);
+      };
+      const sideBtn = el.querySelector('#play-water-side'); if (sideBtn) sideBtn.onclick = () => beginWaterDrop('side');
+      const backBtn = el.querySelector('#play-water-back'); if (backBtn) backBtn.onclick = () => beginWaterDrop('back');
+      const replayBtn = el.querySelector('#play-water-replay'); if (replayBtn) replayBtn.onclick = () => replayWater();
       const lostBtn = el.querySelector('#play-lost'); if (lostBtn) lostBtn.onclick = () => postLost(false);
       const provBtn = el.querySelector('#play-lost-prov'); if (provBtn) provBtn.onclick = () => postLost(true);
       const wxBtn = el.querySelector('#play-wx');

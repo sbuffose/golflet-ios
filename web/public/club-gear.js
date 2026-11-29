@@ -33,9 +33,21 @@
     return face || null;
   };
   root.GolfletGear = {
-    thumb: function (brand, model, category) {
+    thumb: function (brand, model, category, finish) {
       var hit = photo(brand, model, category);
-      if (hit) return { kind: "photo", src: hit.src, alt: hit.alt };
+      if (hit) {
+        var src = hit.src;
+        if (hit.category === "wedge" && norm(hit.model) === "vokey sm10") {
+          var heads = {
+            cromado: "/clubs/models/titleist-vokey-sm10-cromado.jpg",
+            oscuro: "/clubs/models/titleist-vokey-sm10-oscuro.jpg",
+            negro: "/clubs/models/titleist-vokey-sm10-negro.jpg"
+          };
+          var key = String(finish || "").trim().toLowerCase();
+          src = heads[key] || heads.cromado;
+        }
+        return { kind: "photo", src: src, alt: hit.alt };
+      }
       var face = category && /^(driver|fairway|hybrid|iron|wedge|putter)$/.test(category) ? category : "iron";
       return { kind: "silhouette", src: "/clubs/silhouettes/" + face + ".svg", alt: "Silueta" };
     },
@@ -88,6 +100,9 @@
         if (brand) next.brand = brand;
         if (model) next.model = model;
         if (category) next.category = category;
+        if ((next.loft == null || next.loft === "") && hit.row.loft != null && hit.row.loft !== "") next.loft = hit.row.loft;
+        var finish = String(next.finish || hit.row.finish || "").trim().toLowerCase();
+        if (finish === "cromado" || finish === "oscuro" || finish === "negro") next.finish = finish;
         return next;
       });
     }

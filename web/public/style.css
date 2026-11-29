@@ -1369,6 +1369,8 @@ a.gg-hrow:hover .gg-cell{filter:brightness(1.05)}
 .eq-row.eq-saved .eq-yd{border-color:#0B2545}
 .eq-code{flex:none;width:40px;height:40px;border-radius:10px;background:#F1EDE3;color:#0B2545;font-weight:var(--fw700,700);font-size:calc(13px*var(--ts,1));display:inline-flex;align-items:center;justify-content:center;margin-right:12px}
 .eq-thumb{flex:none;width:44px;height:44px;object-fit:contain;border-radius:10px;background:#fff;margin-right:12px}
+.eq-finish{margin:10px 0}
+.eq-finish-photo{display:block;width:120px;height:120px;object-fit:contain;margin-top:8px;border-radius:12px;background:#fff}
 .eq-hero-photo{width:120px;height:120px;object-fit:contain;display:block;margin:4px 0 12px;background:#fff;border-radius:16px}
 .eq-use{margin:8px 0 16px}
 .eq-player{display:flex;flex-direction:column;gap:2px;padding:12px 0;border-top:1px solid #E6E8EC;color:#0B2545;text-decoration:none}
@@ -3127,6 +3129,8 @@ html.rc-map .tk-clublist[hidden]{display:none!important}
 html.rc-map .tk-clublist li{display:flex;min-width:0}
 html.rc-map .tk-clublist button{background:#fff;color:#0B2545;border:1px solid #E6E2D8;border-radius:12px;width:100%;aspect-ratio:auto;min-height:148px;height:100%;text-align:center;padding:6px 4px 8px;font:700 12px/1.15 Geist,system-ui,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;touch-action:manipulation}
 html.rc-map .tk-clublist button b{font:700 12px/1.15 Geist,system-ui,sans-serif;color:#0B2545;white-space:normal}
+html.rc-map .tk-clublist button b.tk-deg,html.rc-map .tk-clubtile b.tk-deg{font-size:20px;line-height:1;font-variant-numeric:tabular-nums}
+html.rc-map .tk-clublist button small.tk-wedge,html.rc-map .tk-clubtile small.tk-wedge{font-size:9px;font-weight:600;color:#3E4C62}
 html.rc-map .tk-clublist button.on,html.rc-map .tk-clublist button.on.sug{background:#fff;color:#0B2545;box-shadow:inset 0 0 0 2px #E2B93B}
 html.rc-map .tk-clublist button.sug{box-shadow:inset 0 0 0 3px #C8A86A}
 html.rc-map .tk-clublist .tk-clubface{width:calc(100% - 4px);height:auto;flex:1 1 auto;min-height:96px;max-height:128px;align-self:stretch;object-fit:contain;background:#fff}

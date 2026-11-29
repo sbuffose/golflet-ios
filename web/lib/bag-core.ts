@@ -2,7 +2,13 @@
 import { HttpError } from "./http-error";
 import { CLUB_TYPES, typeByCode, categoryOf, findBrand, modelsFor, type Category } from "./club-catalog";
 
-export type Club = { code: string; label: string; enabled: boolean; brand?: string | null; model?: string | null; model_custom?: boolean; loft?: number | null };
+export type WedgeFinish = "cromado" | "oscuro" | "negro";
+export type Club = { code: string; label: string; enabled: boolean; brand?: string | null; model?: string | null; model_custom?: boolean; loft?: number | null; finish?: WedgeFinish | null };
+const FINISHES = new Set<WedgeFinish>(["cromado", "oscuro", "negro"]);
+export function cleanFinish(raw: unknown): WedgeFinish | null {
+  const s = String(raw ?? "").trim().toLowerCase();
+  return FINISHES.has(s as WedgeFinish) ? s as WedgeFinish : null;
+}
 const txt = (v: unknown, n: number) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s ? s.slice(0, n) : null; };
 
 /** Validate brand/model/loft for a club of that category. Catalog brands are canonicalized; unknown ones are kept as typed. */
@@ -34,7 +40,7 @@ export function mergeEquipment(incoming: Club[], prev: Club[]): Club[] {
     const generic = !c.label || c.label === catalog?.label || c.label === catalog?.bag;
     const keptLabel = p && p.label && p.label !== catalog?.label && generic ? p.label : c.label;
     if ("brand" in c || !p) return { ...c, label: keptLabel || c.label };
-    const keep: any = {}; for (const k of ["brand", "model", "model_custom", "loft"] as const) if ((p as any)[k] != null) keep[k] = (p as any)[k];
+    const keep: any = {}; for (const k of ["brand", "model", "model_custom", "loft", "finish"] as const) if ((p as any)[k] != null) keep[k] = (p as any)[k];
     return { ...c, ...keep, label: keptLabel || p.label };
   });
 }
@@ -45,16 +51,19 @@ export function addClub(list: Club[], raw: any): Club {
   if (list.some(c => c.code.toLowerCase() === t.code.toLowerCase())) throw new HttpError(409, `Ya tenés ${t.label} en la bolsa: editalo.`);
   if (list.length >= 30) throw new HttpError(400, "La bolsa admite hasta 30 palos.");
   const eq = cleanEquipment(raw, t.category);
-  return { code: t.code, label: t.label, enabled: true, ...eq, loft: eq.loft ?? t.loft ?? null };
+  const finish = t.category === "wedge" ? cleanFinish(raw?.finish) : null;
+  return { code: t.code, label: t.label, enabled: true, ...eq, loft: eq.loft ?? t.loft ?? null, ...(finish ? { finish } : {}) };
 }
 export function editClub(c: Club, raw: any): Club {
-  const eq = cleanEquipment({ brand: "brand" in (raw || {}) ? raw.brand : c.brand, model: "model" in (raw || {}) ? raw.model : c.model, loft: "loft" in (raw || {}) ? raw.loft : c.loft }, categoryOf(c.code, c.label));
+  const cat = categoryOf(c.code, c.label);
+  const eq = cleanEquipment({ brand: "brand" in (raw || {}) ? raw.brand : c.brand, model: "model" in (raw || {}) ? raw.model : c.model, loft: "loft" in (raw || {}) ? raw.loft : c.loft }, cat);
   let label = c.label;
   if (raw && "label" in raw) {
     label = String(raw.label ?? "").trim().slice(0, 12);
     if (!label) throw new HttpError(400, "El nombre no puede quedar vacío.");
   }
-  return { ...c, ...eq, label, ...(raw && "enabled" in raw ? { enabled: raw.enabled !== false } : {}) };
+  const finish = cat === "wedge" ? ("finish" in (raw || {}) ? cleanFinish(raw.finish) : (c.finish || null)) : null;
+  return { ...c, ...eq, label, finish: finish || null, ...(raw && "enabled" in raw ? { enabled: raw.enabled !== false } : {}) };
 }
 /** Sort like a real bag: driver → woods → hybrids → irons → wedges → putter, then by code. */
 const ORDER: Category[] = ["driver", "fairway", "hybrid", "iron", "wedge", "putter"];

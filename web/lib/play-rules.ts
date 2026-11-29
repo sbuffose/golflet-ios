@@ -21,7 +21,7 @@ function knownCoord(value: unknown): number | null {
 }
 export type WindRel = "favor" | "contra" | "cruzado" | "unavailable";
 export type TrackPhase = "confirmTee" | "confirmFlag" | "tracking" | "penaltyWhere" | "relief" | "drop";
-export type TrackMark = { id: number; lat: number; lng: number; club: string | null; countsStroke: boolean; holed: boolean; penalty: boolean; drop: boolean; lost?: boolean; provisional?: boolean };
+export type TrackMark = { id: number; lat: number; lng: number; club: string | null; countsStroke: boolean; holed: boolean; penalty: boolean; drop: boolean; lost?: boolean; provisional?: boolean; water?: boolean; fromLat?: number; fromLng?: number };
 export type TrackState = { phase: TrackPhase; tee: LL | null; flag: LL | null; ball: LL | null; marks: TrackMark[]; nextID: number };
 
 export const CUP_M = 1.2;
@@ -786,11 +786,106 @@ export function trackCancel(state: TrackState): TrackState {
   const next = copyState(state);
   if (state.phase === "penaltyWhere") { next.phase = "tracking"; return next; }
   if (state.phase === "relief" || state.phase === "drop") {
-    if (next.marks.length && next.marks[next.marks.length - 1].penalty) next.marks.pop();
+    const last = next.marks[next.marks.length - 1];
+    if (last?.penalty) next.marks.pop();
+    const prev = next.marks[next.marks.length - 1];
+    if (last?.water && prev?.water && !prev.penalty) {
+      next.marks.pop();
+      if (Number.isFinite(prev.fromLat) && Number.isFinite(prev.fromLng)) next.ball = { lat: prev.fromLat as number, lng: prev.fromLng as number };
+    }
     next.phase = "tracking";
     return next;
   }
   return state;
+}
+
+function ringsHold(point: LL, rings: readonly (readonly LL[])[]): boolean {
+  return rings.some(ring => ringContains(point, ring));
+}
+
+function offsetToward(from: LL, toward: LL, meters: number): LL {
+  const d = havMeters(from, toward);
+  if (d == null || d < 0.05) return { lat: from.lat + meters / 111320, lng: from.lng };
+  const t = meters / d;
+  return { lat: from.lat + (toward.lat - from.lat) * t, lng: from.lng + (toward.lng - from.lng) * t };
+}
+
+function offsetAway(from: LL, awayFrom: LL, meters: number): LL {
+  const d = havMeters(from, awayFrom);
+  if (d == null || d < 0.05) return { lat: from.lat + meters / 111320, lng: from.lng };
+  const t = meters / d;
+  return { lat: from.lat + (from.lat - awayFrom.lat) * t, lng: from.lng + (from.lng - awayFrom.lng) * t };
+}
+
+/** Last dry point before the ball entered a mapped penalty area. Without a polygon, the marked point is the reference. */
+export function waterCrossing(origin: LL, end: LL, rings: readonly (readonly LL[])[] | null | undefined): LL {
+  const areas = (rings || []).filter(ring => ring && ring.length >= 3);
+  if (!areas.length || !ringsHold(end, areas) || ringsHold(origin, areas)) return { lat: end.lat, lng: end.lng };
+  let dry = { lat: origin.lat, lng: origin.lng };
+  let wet = { lat: end.lat, lng: end.lng };
+  for (let i = 0; i < 24; i++) {
+    const mid = { lat: (dry.lat + wet.lat) / 2, lng: (dry.lng + wet.lng) / 2 };
+    if (ringsHold(mid, areas)) wet = mid;
+    else dry = mid;
+  }
+  return dry;
+}
+
+/** A default the player can drag. Side stays on the dry side of the crossing. Back-on-the-line steps away from the hole. */
+export function waterDropPoint(kind: "side" | "back", origin: LL, end: LL, hole: LL | null, rings: readonly (readonly LL[])[] | null | undefined): LL {
+  const cross = waterCrossing(origin, end, rings);
+  const areas = (rings || []).filter(ring => ring && ring.length >= 3);
+  if (kind === "side") {
+    let spot = offsetToward(cross, origin, 6);
+    for (let i = 0; i < 8 && areas.length && ringsHold(spot, areas); i++) spot = offsetToward(spot, origin, 4);
+    return spot;
+  }
+  const pin = hole && Number.isFinite(hole.lat) && Number.isFinite(hole.lng) ? hole : end;
+  let spot = offsetAway(cross, pin, 12);
+  for (let i = 0; i < 8 && areas.length && ringsHold(spot, areas); i++) spot = offsetAway(spot, pin, 8);
+  return spot;
+}
+
+/** The shot into the penalty area, plus exactly one penalty stroke. The ball stays at the landing until the player picks the relief. */
+export function trackWater(state: TrackState, at: LL, club: string | null): TrackState {
+  if (state.phase !== "tracking") return state;
+  const next = copyState(state);
+  const origin = state.ball || state.tee;
+  next.marks.push({
+    id: next.nextID, lat: at.lat, lng: at.lng, club, countsStroke: true, holed: false, penalty: false, drop: false, water: true,
+    fromLat: origin?.lat, fromLng: origin?.lng,
+  });
+  next.nextID += 1;
+  next.marks.push({ id: next.nextID, lat: at.lat, lng: at.lng, club: null, countsStroke: true, holed: false, penalty: true, drop: false, water: true });
+  next.nextID += 1;
+  next.ball = { lat: at.lat, lng: at.lng };
+  next.phase = "relief";
+  return next;
+}
+
+/** Stroke and distance from the spot the ball was played, without another penalty. */
+export function trackWaterReplay(state: TrackState): TrackState {
+  if (state.phase !== "relief" && state.phase !== "drop") return state;
+  const next = copyState(state);
+  const shot = [...state.marks].reverse().find(m => m.water && !m.penalty && m.countsStroke);
+  const origin = shot && Number.isFinite(shot.fromLat) && Number.isFinite(shot.fromLng)
+    ? { lat: shot.fromLat as number, lng: shot.fromLng as number }
+    : (state.tee ? { ...state.tee } : state.ball);
+  next.ball = origin ? { ...origin } : next.ball;
+  next.phase = "tracking";
+  return next;
+}
+
+/** How many marks one undo removes. Water and lost ball each travel with their single penalty. */
+export function trackUndoSpan(marks: readonly TrackMark[]): number {
+  const last = marks[marks.length - 1];
+  const prev = marks[marks.length - 2];
+  if (!last) return 0;
+  if (last.drop) return 1;
+  if (last.provisional) return 3;
+  if (last.penalty && prev && (prev.lost || (prev.water && !prev.penalty))) return 2;
+  if (last.lost || (last.water && !last.penalty)) return 2;
+  return 1;
 }
 
 export type MonthCol = { id: string; year: number; month: number; birdies: number; pars: number; shortLabel: string; showsYear: boolean; fullLabel: string; detail: string };

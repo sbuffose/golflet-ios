@@ -142,7 +142,7 @@ test("la bolsa muestra el SM10, el putt fallado ofrece Embocar, y un tiro se edi
     })));
     for (const label of ["Gap wedge", "Sand wedge", "Lob wedge"]) {
       const face = faces.find(item => item.label === label);
-      assert.equal(face?.src, "/clubs/models/titleist-vokey-sm10.jpg", JSON.stringify(faces));
+      assert.equal(face?.src, "/clubs/models/titleist-vokey-sm10-cromado.jpg", JSON.stringify(faces));
     }
     assert.equal(faces.find(item => item.label === "Putter")?.src, "/clubs/silhouettes/putter.svg");
     assert.equal(faces.find(item => item.label === "Híbrido")?.src, "/clubs/silhouettes/hybrid.svg");

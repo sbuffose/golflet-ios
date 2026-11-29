@@ -1785,15 +1785,20 @@ async function loadEstrategia(ck){
 
 /* ---------- MI BOLSA ---------- */
 function isPutterName(s){ const t = String(s || '').trim(); return /^(pt|putter)$/i.test(t) || /^putter\b/i.test(t); }
-function wedgeFace(c){
+function wedgeBits(c){
   const code = String(c.code || '').toLowerCase();
-  if (!['gw', 'sw', 'lw'].includes(code)) return c.label;
-  const loft = c.loft == null || c.loft === '' ? '' : String(c.loft).replace('.', ',') + '°';
-  const catalog = { gw: 'Gap wedge', sw: 'Sand wedge', lw: 'Lob wedge' }, bag = { gw: 'GW', sw: 'SW', lw: 'LW' };
+  const wedge = ['pw', 'gw', 'aw', 'sw', 'lw'].includes(code) || /^w\d+$/.test(code);
   const label = String(c.label || '').trim();
-  if (label && label !== catalog[code] && label !== bag[code] && label.toLowerCase() !== code) return label;
-  return loft || label || catalog[code];
+  if (!wedge) return { title: label || c.code, note: '' };
+  const loft = c.loft == null || c.loft === '' ? '' : String(c.loft).replace('.', ',') + '°';
+  const catalog = { pw: 'Pitching wedge', gw: 'Gap wedge', aw: 'Approach wedge', sw: 'Sand wedge', lw: 'Lob wedge' };
+  const bag = { pw: 'PW', gw: 'GW', aw: 'AW', sw: 'SW', lw: 'LW' };
+  const family = { pw: 'PW', gw: 'Gap', aw: 'Approach', sw: 'Sand', lw: 'Lob' }[code] || '';
+  if (label && label !== catalog[code] && label !== bag[code] && label.toLowerCase() !== code && label !== loft) return { title: label, note: loft };
+  if (!loft) return { title: label || catalog[code] || c.code, note: '' };
+  return { title: loft, note: family };
 }
+function wedgeFace(c){ return wedgeBits(c).title; }
 function vBolsa(){
   const bag = G.bag, yard = bag.filter(b => !isPutterName(b.club)), filled = yard.filter(b=>b.carry||b.total).length;
   return `<div class="top"><span class="overline">Mis distancias</span></div>
@@ -1995,14 +2000,20 @@ let BCAT = null;
 const bagCat = async () => BCAT || (BCAT = await api('/api/my-clubs/catalog'));
 const CATL = { driver:'Driver', fairway:'Maderas', hybrid:'Híbridos', iron:'Hierros', wedge:'Wedges', putter:'Putter' };
 const eqLine = c => c.brand ? `${esc(c.brand)}${c.model?' · '+esc(c.model):''}` : '<span class="eq-none">Sin marca ni modelo</span>';
-const eqGear = (brand, model, category) => {
+const eqGear = (brand, model, category, finish) => {
   const g = window.GolfletGear;
   if (!g) return { thumb: { src: '/clubs/silhouettes/iron.svg', alt: 'Silueta', kind: 'silhouette' }, users: [] };
-  return { thumb: g.thumb(brand, model, category), users: g.users(brand, model, category) };
+  return { thumb: g.thumb(brand, model, category, finish), users: g.users(brand, model, category) };
 };
 const eqThumb = (club, category) => {
-  const gear = eqGear(club.brand, club.model, category).thumb;
+  const gear = eqGear(club.brand, club.model, category, club.finish).thumb;
   return `<img class="eq-thumb" src="${esc(gear.src)}" alt="" data-kind="${gear.kind}">`;
+};
+const FINISHES = [['cromado', 'Cromado'], ['oscuro', 'Oscuro'], ['negro', 'Negro']];
+const eqFinish = (cur, category) => {
+  if (category !== 'wedge') return '';
+  const on = cur.finish || 'cromado';
+  return `<div class="seg eq-finish" role="radiogroup" aria-label="Color del wedge">${FINISHES.map(([id, name]) => `<button type="button" role="radio" data-finish="${id}" aria-checked="${on === id ? 'true' : 'false'}" class="${on === id ? 'on' : ''}">${name}</button>`).join('')}</div>`;
 };
 const eqUsers = (brand, model, category) => {
   const users = eqGear(brand, model, category).users;
@@ -2032,7 +2043,7 @@ async function loadEquipList(){
     const done = clubs.filter(c => c.brand).length, nm = x => String(x || '').trim().toLowerCase();
     const bagOf = c => { const ks = [typ(c.code)?.bag, c.label, c.code].filter(Boolean).map(nm); return (G.bag || []).find(b => ks.includes(nm(b.club))); };
     el.innerHTML = `<p class="foot" style="margin:0 0 10px">${clubs.length} palos · ${done ? `${done} con marca y modelo` : 'cargá marca y modelo de cada uno'}.</p>
-      <div class="list">${[...Object.keys(CATL), 'otros'].filter(k => groups[k]).map(k => groups[k].map(c => { const b = bagOf(c), i = b ? G.bag.indexOf(b) : -1; return `<div class="row eq-row${c.enabled===false?' eq-off':''}"><a class="eq-a" href="#/equipo/${eqCode(c)}">${eqThumb(c, typ(c.code)?.category)}<div class="body"><div class="t">${esc(wedgeFace(c))}</div><div class="s">${eqLine(c)}${c.enabled===false?' · oculto al marcar golpes':''}</div></div></a>${(isPutterName(c.code) || isPutterName(c.label) || typ(c.code)?.category === 'putter') ? '<span class="eq-yd">Sin yardas</span>' : `<label class="eq-yd" title="Carry en yardas"><input class="num" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="3" data-eqc="${esc(c.code)}" value="${b?.carry ?? ''}" placeholder="—" aria-label="Carry de ${esc(c.label)} en yardas"><span>yd</span></label>`}<a class="eq-ch" href="#/equipo/${eqCode(c)}" tabindex="-1" aria-hidden="true">${ICON.chev}</a></div>`; }).join('')).join('')}</div>`;
+      <div class="list">${[...Object.keys(CATL), 'otros'].filter(k => groups[k]).map(k => groups[k].map(c => { const b = bagOf(c), i = b ? G.bag.indexOf(b) : -1; const face = wedgeBits(c); return `<div class="row eq-row${c.enabled===false?' eq-off':''}"><a class="eq-a" href="#/equipo/${eqCode(c)}">${eqThumb(c, typ(c.code)?.category)}<div class="body"><div class="t">${esc(face.title)}</div><div class="s">${face.note ? esc(face.note) + ' · ' : ''}${eqLine(c)}${c.enabled===false?' · oculto al marcar golpes':''}</div></div></a>${(isPutterName(c.code) || isPutterName(c.label) || typ(c.code)?.category === 'putter') ? '<span class="eq-yd">Sin yardas</span>' : `<label class="eq-yd" title="Carry en yardas"><input class="num" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" maxlength="3" data-eqc="${esc(c.code)}" value="${b?.carry ?? ''}" placeholder="—" aria-label="Carry de ${esc(c.label)} en yardas"><span>yd</span></label>`}<a class="eq-ch" href="#/equipo/${eqCode(c)}" tabindex="-1" aria-hidden="true">${ICON.chev}</a></div>`; }).join('')).join('')}</div>`;
     /* t223u: the carry right on the row (the planner reads it from Mi bolsa: total if you typed one, else carry). Save on blur / Enter, no detail screen. */
     el.querySelectorAll('input[data-eqc]').forEach(inp => {
       inp.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } };
@@ -2172,7 +2183,8 @@ async function loadEquipo(code, edit){
       const t = typ(cur.code), nm = x => String(x || '').trim().toLowerCase();
       const keys = [t?.bag, cur.label, cur.code].filter(Boolean).map(nm);
       const row = (G.bag || []).find(b => keys.includes(nm(b.club)));
-      const gear = eqGear(cur.brand, cur.model, t?.category);
+      const gear = eqGear(cur.brand, cur.model, t?.category, cur.finish);
+      const face = wedgeBits(cur);
       let shots = null, carry = row?.carry ?? null, total = row?.total ?? null;
       try { const stats = await api(`/api/club-stats/${eqCode(cur)}`); if (stats?.club && Number.isFinite(+stats.club.shots)) shots = +stats.club.shots; } catch (_) {}
       try {
@@ -2186,14 +2198,26 @@ async function loadEquipo(code, edit){
       } catch (_) {}
       let spec = null;
       try { spec = await api('/api/my-clubs/spec?' + new URLSearchParams({ brand: cur.brand || '', model: cur.model || '', category: t?.category || '' })); } catch (_) {}
-      el.innerHTML = `<div class="eq-hero"><img class="eq-hero-photo" id="eq-photo" src="${esc(gear.thumb.src)}" alt="" data-kind="${gear.thumb.kind}"><div class="overline">${esc(CATL[t?.category] || 'Palo')}</div><div class="eq-name">${esc(cur.label)}</div>
+      el.innerHTML = `<div class="eq-hero"><img class="eq-hero-photo" id="eq-photo" src="${esc(gear.thumb.src)}" alt="" data-kind="${gear.thumb.kind}"><div class="overline">${esc(CATL[t?.category] || 'Palo')}</div><div class="eq-name">${esc(face.title)}</div>
+          ${face.note ? `<div class="eq-bm"><span>${esc(face.note)}</span></div>` : ''}
           <div class="eq-bm">${cur.brand ? `<b>${esc(cur.brand)}</b>${cur.model ? `<span>${esc(cur.model)}</span>` : '<span>Modelo sin cargar</span>'}` : '<span>Sin marca ni modelo</span>'}</div>
+          ${eqFinish(cur, t?.category)}
           <div class="eq-tags">${cur.loft?`<span>Loft <b class="num">${String(cur.loft).replace('.',',')}°</b></span>`:''}<span>Código <b>${esc(cur.code)}</b></span>${cur.model_custom?'<span>Modelo escrito a mano</span>':''}</div></div>
         ${eqDist(cur, { carry, total }, shots)}
         ${eqFicha(spec)}
         ${eqUsers(cur.brand, cur.model, t?.category)}
         <div class="tt-acts"><a class="btn" href="#/equipo/${eqCode(cur)}/editar">Editar marca y modelo</a><button type="button" class="btn ghost danger" id="eqdel">Sacar de la bolsa</button></div>
         <p class="foot">${cur.enabled===false?'Oculto en la lista de palos al marcar golpes. ':''}Al sacarlo, también se va su fila de distancias. Los golpes con GPS que ya marcaste con este palo se conservan.</p>`;
+      el.querySelectorAll('[data-finish]').forEach(b => b.onclick = async () => {
+        const finish = b.dataset.finish;
+        try {
+          await api(`/api/my-clubs/items/${eqCode(cur)}`, { method: 'PATCH', body: JSON.stringify({ finish }) });
+          cur.finish = finish;
+          const next = eqGear(cur.brand, cur.model, t?.category, finish).thumb;
+          const img = $('#eq-photo'); if (img) img.src = next.src;
+          el.querySelectorAll('[data-finish]').forEach(x => { const on = x.dataset.finish === finish; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); });
+        } catch (err) { toast(err.message); }
+      });
       $('#eqdel').onclick = async e => { if (!(await askInline(e.currentTarget, `¿Sacar ${cur.label} de tu bolsa?`, 'Sí, sacarlo'))) return;
         try { await api(`/api/my-clubs/items/${eqCode(cur)}`, { method: 'DELETE' }); G.bag = (await api('/api/bag')).bag; toast('Palo eliminado'); location.hash = '#/bolsa'; } catch(err){ toast(err.message); } };
       return;
@@ -2201,7 +2225,7 @@ async function loadEquipo(code, edit){
     // form (nuevo / editar)
     const owned = new Set(clubs.map(c => c.code.toLowerCase()));
     let category = cur ? (typ(cur.code)?.category || null) : null, code0 = cur ? cur.code : null;
-    let brand = cur?.brand || '', model = cur?.model || '', brandOther = false, modelOther = !!cur?.model_custom;
+    let brand = cur?.brand || '', model = cur?.model || '', brandOther = false, modelOther = !!cur?.model_custom, finish = cur?.finish || 'cromado';
     const brandsIn = c => cat.brands.filter(b => b.categories[c]?.length).map(b => b.brand);
     const modelsIn = (b, c) => cat.brands.find(x => x.brand === b)?.categories[c] || [];
     if (cur && brand && category && !brandsIn(category).includes(brand)) brandOther = true;
@@ -2209,7 +2233,7 @@ async function loadEquipo(code, edit){
       <form class="gg-form tt-form" id="eqf" novalidate>
         ${cur ? `<label class="tt-lab" for="eqn">Nombre</label><input id="eqn" maxlength="12" value="${esc(cur.label)}" autocomplete="off"><button type="button" class="btn ghost sm" id="eqsuggest" hidden>Usar el loft</button>` : ''}
         ${cur ? '' : `<div class="tt-lab">Tipo de palo</div><div class="seg tt-seg eq-cats" role="radiogroup" aria-label="Categoría">${Object.entries(CATL).map(([k,l]) => `<button type="button" role="radio" data-cat="${k}">${l}</button>`).join('')}</div><div id="eqtypes"></div>`}
-        <div id="eqbrand"></div><div id="eqmodel"></div><div id="eqloft"></div>
+        <div id="eqbrand"></div><div id="eqmodel"></div><div id="eqloft"></div><div id="eqfinish"></div>
         <div id="eqmsg" role="alert"></div>
         <div class="tt-acts"><button class="btn" type="submit">${cur ? 'Guardar cambios' : 'Agregar a la bolsa'}</button><a class="btn ghost" href="${cur ? '#/equipo/' + eqCode(cur) : '#/bolsa'}">Cancelar</a></div>
         <p class="foot">${esc(cat.note)}</p></form>`;
@@ -2228,7 +2252,7 @@ async function loadEquipo(code, edit){
       const ms = brandOther ? [] : modelsIn(brand, category);
       host.innerHTML = `<label class="tt-lab" for="eqm">Modelo <small>(opcional)</small></label>${ms.length ? `<select id="eqm"><option value="">Elegí el modelo</option>${ms.map(m => `<option ${m===model&&!modelOther?'selected':''}>${esc(m)}</option>`).join('')}<option value="__other" ${modelOther?'selected':''}>Otro modelo (escribirlo)</option></select>` : ''}
         ${modelOther || !ms.length ? `<input type="text" id="eqmo" maxlength="60" placeholder="${ms.length ? 'Escribí el modelo' : 'Modelo'}" value="${esc(model)}" aria-label="Modelo escrito a mano">` : ''}`;
-      const sel = $('#eqm'); if (sel) sel.onchange = e => { modelOther = e.target.value === '__other'; model = modelOther ? '' : e.target.value; drawModel(); if (modelOther) $('#eqmo')?.focus(); };
+      const sel = $('#eqm'); if (sel) sel.onchange = e => { modelOther = e.target.value === '__other'; model = modelOther ? '' : e.target.value; drawModel(); drawFinish(); if (modelOther) $('#eqmo')?.focus(); };
       const mo = $('#eqmo'); if (mo) mo.oninput = () => model = mo.value; };
     const loftHint = () => category === 'wedge' ? 'Ej.: 50' : category === 'iron' ? 'Ej.: 30' : category === 'driver' ? 'Ej.: 10,5' : 'Ej.: 15';
     const drawLoft = () => { const host = $('#eqloft'); const t = code0 && typ(code0); const show = category && category !== 'putter';
@@ -2247,8 +2271,13 @@ async function loadEquipo(code, edit){
         suggest.textContent = 'Usar el loft como nombre';
       }
     };
-    el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { if (category !== b.dataset.cat) { category = b.dataset.cat; code0 = null; brand = ''; model = ''; brandOther = modelOther = false; } drawCats(); drawTypes(); drawBrand(); drawModel(); drawLoft(); });
-    drawCats(); drawTypes(); drawBrand(); drawModel(); drawLoft();
+    const drawFinish = () => { const host = $('#eqfinish'); if (!host) return;
+      if (category !== 'wedge') { host.innerHTML = ''; return; }
+      host.innerHTML = `<div class="tt-lab">Color</div><div class="seg eq-finish" role="radiogroup" aria-label="Color del wedge">${FINISHES.map(([id, name]) => `<button type="button" data-finish="${id}" class="${finish === id ? 'on' : ''}" aria-checked="${finish === id}">${name}</button>`).join('')}</div><img class="eq-finish-photo" id="eq-finish-photo" alt="" src="${esc(eqGear(brand, model, 'wedge', finish).thumb.src)}">`;
+      host.querySelectorAll('[data-finish]').forEach(b => b.onclick = () => { finish = b.dataset.finish; drawFinish(); });
+    };
+    el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { if (category !== b.dataset.cat) { category = b.dataset.cat; code0 = null; brand = ''; model = ''; brandOther = modelOther = false; } drawCats(); drawTypes(); drawBrand(); drawModel(); drawLoft(); drawFinish(); });
+    drawCats(); drawTypes(); drawBrand(); drawModel(); drawLoft(); drawFinish();
     $('#eqf').onsubmit = async e => { e.preventDefault(); const msg = $('#eqmsg'); msg.innerHTML = '';
       const err = t => { msg.innerHTML = '<div class="msg err"></div>'; msg.firstChild.textContent = t; };
       if (!cur && !category) return err('Elegí el tipo de palo.'); if (!cur && !code0) return err('Elegí cuál ' + (category === 'putter' || category === 'driver' ? 'palo' : 'de los ' + CATL[category].toLowerCase()) + '.');
@@ -2256,7 +2285,7 @@ async function loadEquipo(code, edit){
       const named = $('#eqn')?.value.trim();
       if (cur && named != null && !named) return err('Escribí el nombre.');
       if (cur && named && named.length > 12) return err('El nombre entra en 12 caracteres.');
-      const body = { brand: brand.trim() || null, model: model.trim() || null, loft: $('#eql')?.value.trim().replace(',', '.') || null, ...(cur ? { label: named } : { code: code0 }) };
+      const body = { brand: brand.trim() || null, model: model.trim() || null, loft: $('#eql')?.value.trim().replace(',', '.') || null, ...(category === 'wedge' ? { finish } : {}), ...(cur ? { label: named } : { code: code0 }) };
       const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
       try { const r = await api(cur ? `/api/my-clubs/items/${eqCode(cur)}` : '/api/my-clubs/items', { method: cur ? 'PATCH' : 'POST', body: JSON.stringify(body) });
         if (!cur) G.bag = (await api('/api/bag')).bag;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { attachEquipment, gearPhoto, gearPlayers, silhouetteSrc } from "../lib/club-gear";
+import { attachEquipment, GEAR_PHOTOS, gearPhoto, gearPlayers, silhouetteSrc } from "../lib/club-gear";
 
 test("a GT2 driver photo is not the fairway, and an unknown hybrid stays a silhouette", () => {
   const driver = gearPhoto("Titleist", "GT2", "driver");
@@ -14,7 +14,9 @@ test("a GT2 driver photo is not the fairway, and an unknown hybrid stays a silho
   assert.equal(gearPhoto("Titleist", "GT3", "driver"), null);
   assert.equal(gearPhoto("Titleist", "T100", "iron"), null);
   assert.equal(gearPhoto("Titleist", "T150", "wedge")?.src, "/clubs/models/titleist-t150-iron.jpg");
-  assert.equal(gearPhoto("Titleist", "Vokey SM10", "wedge")?.src, "/clubs/models/titleist-vokey-sm10.jpg");
+  assert.equal(gearPhoto("Titleist", "Vokey SM10", "wedge")?.src, "/clubs/models/titleist-vokey-sm10-cromado.jpg");
+  assert.equal(gearPhoto("Titleist", "Vokey SM10", "wedge", "oscuro")?.src, "/clubs/models/titleist-vokey-sm10-oscuro.jpg");
+  assert.equal(gearPhoto("Titleist", "Vokey SM10", "wedge", "negro")?.src, "/clubs/models/titleist-vokey-sm10-negro.jpg");
   assert.equal(gearPhoto("Scotty Cameron", "Phantom", "putter"), null);
   assert.equal(gearPhoto(null, null, "putter"), null);
 });
@@ -60,7 +62,20 @@ test("the browser gear file names the same photos and players", () => {
     assert.match(js, new RegExp(src.replace(/[.]/g, "\\.")));
   }
   for (const name of ["Will Zalatoris", "Cameron Young", "Bud Cauley"]) assert.match(js, new RegExp(name));
+  assert.match(js, /titleist-vokey-sm10-cromado\.jpg/);
+  assert.match(js, /titleist-vokey-sm10-oscuro\.jpg/);
+  assert.match(js, /titleist-vokey-sm10-negro\.jpg/);
   assert.match(js, /attach:\s*function/);
   assert.doesNotMatch(js, /GT3/);
   assert.doesNotMatch(js, /T100/);
+});
+
+test("a configured putter keeps its brand and model, and the catalog has no putter photo", () => {
+  assert.equal(GEAR_PHOTOS.some(p => p.category === "putter"), false);
+  const rows = attachEquipment([{ club: "Putter" }], [{ code: "Pt", label: "Putter", brand: "Scotty Cameron", model: "Phantom" }]);
+  assert.equal(rows[0].brand, "Scotty Cameron");
+  assert.equal(rows[0].model, "Phantom");
+  assert.equal(rows[0].category, "putter");
+  assert.equal(gearPhoto(rows[0].brand, rows[0].model, "putter"), null);
+  assert.equal(silhouetteSrc("putter"), "/clubs/silhouettes/putter.svg");
 });
