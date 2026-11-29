@@ -360,6 +360,7 @@
       course: { holes, course: courseName, course_id: courseId, club_code: clubCode || null },
       bag: Array.isArray(bag) ? bag : CLUBS.map(c => ({ code: c })),
       roundId: roundId || "",
+      matchId: pending?.matchId || "",
       unofficial,
       onHoleClosed: pending?.onHoleClosed || null,
       api, esc, toast: () => {}, cid: () => "",

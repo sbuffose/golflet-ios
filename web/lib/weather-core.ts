@@ -31,6 +31,21 @@ export function aggregate(h: Hourly, date: string, from: number, to: number): Wx
   return { temp_c: T.length ? r1(T.reduce((a, b) => a + b, 0) / T.length) : null, precip_mm: precip, rain_hours: rainH,
     wind_kmh: W.length ? r1(W.reduce((a, b) => a + b, 0) / W.length) : null, gust_kmh: G.length ? r1(Math.max(...G)) : null, weather_code: code, condition: cond };
 }
+/** Vector mean of meteorological FROM directions, weighted by speed. No direction, or only calm, stays null. */
+export function meanWindFrom(rows: { deg?: number | null; kmh?: number | null }[]): number | null {
+  let x = 0, y = 0, w = 0;
+  for (const row of rows) {
+    if (row?.deg == null || row?.kmh == null) continue;
+    const deg = Number(row.deg), kmh = Number(row.kmh);
+    if (!Number.isFinite(deg) || !Number.isFinite(kmh) || kmh <= 0) continue;
+    const r = deg * Math.PI / 180;
+    x += kmh * Math.sin(r);
+    y += kmh * Math.cos(r);
+    w += kmh;
+  }
+  if (w <= 0) return null;
+  return Math.round(((Math.atan2(x, y) * 180 / Math.PI) % 360 + 360) % 360);
+}
 export const isWet = (w: { condition: Cond | null }) => w.condition === "lluvia" || w.condition === "tormenta";
 export const TEMP_BANDS = [["frio", "Frío", -99, 12], ["fresco", "Fresco", 12, 20], ["templado", "Templado", 20, 27], ["calor", "Calor", 27, 99]] as const;
 export const WIND_BANDS = [["calmo", "Poco viento", 0, 12], ["moderado", "Viento moderado", 12, 25], ["fuerte", "Viento fuerte", 25, 999]] as const;

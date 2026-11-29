@@ -112,6 +112,7 @@
       alive: true, done: false, reopen: false, editN: 0, pickClub: false, moveShot: false, editPoint: '', aimLL: null, askDel: false, suggestedTee: null, suggestedPin: null, flagKind: 'none', adjusted: false, clubChosen: false, cmapTried: false,
       playerLie: '', lieBall: null, holeIntent: false, clubAuto: '', clubBefore: '', puttDraft: '', moving: false, holdCam: false, undoing: false, tileCap: 0, greenTiles: true,
       driverTee: null, teeSource: '', teeName: '', moveTee: false, teeOpen: false, flagSource: '', wx: null, wxState: '', wxOpen: false, wxWhy: '', lostPair: null, provisionalNext: false, recovery: false, buenaPick: false, suggest: '', roundId: H.roundId || '',
+      card: null, cardState: '', nine: H.nine === true, finish: '',
     };
 
     const holeRec = () => S.holes.find(h => h.hole === S.hole || h.number === S.hole) || S.holes[S.hole - 1] || {};
@@ -164,6 +165,94 @@
     const axis = () => R().holeSpan(verifiedTee(), verifiedFlag());
     const spanOk = () => !!(verifiedTee() && verifiedFlag() && axis());
     const mapOk = () => !!(verifiedTee() || verifiedFlag());
+    const endHole = () => {
+      if (S.nine) return 9;
+      const rows = S.holes || [];
+      if (rows.length > 0 && rows.length <= 9 && rows.every(h => Number(h.hole || h.number) <= 9)) return 9;
+      return 18;
+    };
+    let cardWait = null;
+    const applyCard = pack => {
+      const round = pack && pack.round ? pack.round : {};
+      const card = R().cardScores ? R().cardScores(round.holes) : null;
+      const flag = round.is_9_holes != null ? round.is_9_holes : (round.data ? round.data.is_9_holes : null);
+      S.card = card;
+      if (R().roundIsNine) S.nine = !!R().roundIsNine(flag, card);
+      S.cardState = card && card.length ? 'ready' : 'none';
+    };
+    const loadCard = () => {
+      if (!retro || !S.roundId) return Promise.resolve();
+      if (S.cardState === 'ready' || S.cardState === 'none') return Promise.resolve();
+      if (cardWait) return cardWait;
+      S.cardState = 'loading';
+      cardWait = api(`/api/rounds/${encodeURIComponent(S.roundId)}`).then(pack => {
+        if (!S.alive) return;
+        applyCard(pack);
+        render();
+      }).catch(() => {
+        if (!S.alive) return;
+        S.card = null;
+        S.cardState = 'none';
+        render();
+      });
+      return cardWait;
+    };
+    const enteredScores = () => {
+      if (Array.isArray(H.entered)) return H.entered;
+      const id = H.matchId || '';
+      if (!id) return [];
+      try {
+        const match = JSON.parse(localStorage.getItem(`golflet.match.${id}`) || 'null');
+        const row = match && match.scores && match.scores.me;
+        if (!Array.isArray(row)) return [];
+        return row.map((strokes, i) => ({ hole: i + 1, strokes: strokes == null ? null : Number(strokes) }));
+      } catch (e) { return []; }
+    };
+    const reviewNow = () => R().finishReview ? R().finishReview({ hole: S.hole, nine: endHole() === 9, shots: S.saved || [], card: S.cardState === 'ready' ? S.card : null, entered: enteredScores() }) : null;
+    const strokesNow = () => {
+      const rows = (S.saved || []).filter(s => Number(s.hole) === Number(S.hole));
+      if (rows.length && R().trackedStrokes) {
+        const hit = R().trackedStrokes(rows).find(r => r.hole === Number(S.hole));
+        return hit ? hit.strokes : 0;
+      }
+      return (S.track.marks || []).filter(m => m.countsStroke && !m.drop).length;
+    };
+    const goRecap = () => {
+      S.finish = '';
+      if (S.roundId) { location.hash = `#/ronda/${encodeURIComponent(S.roundId)}`; return; }
+      if (H.back) location.hash = H.back;
+    };
+    const beginFinish = async skipMissing => {
+      if (S.roundId) await loadCard();
+      else S.cardState = 'none';
+      if (!S.alive) return;
+      const rev = reviewNow();
+      if (!rev) { goRecap(); return; }
+      if (!skipMissing && rev.missing.length) { S.finish = 'missing'; render(); return; }
+      if ((rev.scoreDiffs && rev.scoreDiffs.length) || rev.diffs.length) { S.finish = 'diff'; render(); return; }
+      if (rev.card === 'none' || rev.card === 'blank') { S.finish = rev.card; render(); return; }
+      goRecap();
+    };
+    const finishPanel = () => {
+      if (!S.finish) return '';
+      const rev = reviewNow();
+      if (!rev) return '';
+      if (S.finish === 'missing') {
+        const holes = rev.missing.map(n => `<button type="button" class="tk-nextghost" data-end-hole="${n}">Hoyo ${n}</button>`).join('');
+        return `<div class="tk-end" id="play-end"><p id="play-end-miss">${esc(rev.missingLine)}</p>${holes}<button type="button" class="tk-nextlink" id="play-end-anyway">Terminar igual, dejarlos vacíos</button></div>`;
+      }
+      if (S.finish === 'none') return `<div class="tk-end" id="play-end"><p id="play-end-nocard">No hay tarjeta del club para esta vuelta.</p><button type="button" class="tk-nextwide" id="play-end-go">Ir al resumen</button></div>`;
+      if (S.finish === 'blank') return `<div class="tk-end" id="play-end"><p id="play-end-nocard">La tarjeta del club no trae el score de cada hoyo.</p><button type="button" class="tk-nextwide" id="play-end-go">Ir al resumen</button></div>`;
+      if (S.finish === 'diff') {
+        const cardRows = (rev.diffLines || []).map((line, i) => `<button type="button" class="tk-nextghost" data-end-hole="${rev.diffs[i].hole}">${esc(line)}</button>`).join('');
+        const scoreRows = (rev.scoreLines || []).map((line, i) => `<button type="button" class="tk-nextghost" data-end-hole="${rev.scoreDiffs[i].hole}">${esc(line)}</button>`).join('');
+        const cardHead = rev.diffs.length ? '<p id="play-end-diff">Estos hoyos no coinciden con la tarjeta. La tarjeta queda igual.</p>' : '';
+        const scoreHead = rev.scoreDiffs && rev.scoreDiffs.length ? '<p id="play-end-score">El score del hoyo no coincide con los golpes del track.</p>' : '';
+        const cardNote = rev.card === 'none' ? '<p id="play-end-nocard">No hay tarjeta del club para esta vuelta.</p>' : (rev.card === 'blank' ? '<p id="play-end-nocard">La tarjeta del club no trae el score de cada hoyo.</p>' : '');
+        return `<div class="tk-end" id="play-end">${cardNote}${cardHead}${cardRows}${scoreHead}${scoreRows}<button type="button" class="tk-nextlink" id="play-end-anyway">Terminar igual</button></div>`;
+      }
+      return '';
+    };
     const teeCoord = () => S.track.tee || verifiedTee() || null;
     const cupLL = () => S.track.flag || pinCoord();
     const cmapHole = () => (S.cmap?.holes || []).find(h => h.hole === S.hole) || null;
@@ -396,6 +485,34 @@
       if (title) title.textContent = placeholder ? 'Esta vista no tiene imagen de la cancha.' : 'El mapa no cargó.';
     };
     const polyAttr = (pts, W, H) => pts.map(p => { const s = toScreen(asLL(p) || p, W, H); return s ? s.map(v => v.toFixed(1)).join(',') : ''; }).filter(Boolean).join(' ');
+    const playOrigin = () => {
+      const ball = S.track.ball && R().knownPoint(S.track.ball.lat, S.track.ball.lng);
+      if (ball) return ball;
+      const tee = (S.track.tee && R().knownPoint(S.track.tee.lat, S.track.tee.lng)) || (spanOk() ? verifiedTee() : null);
+      return tee && R().knownPoint(tee.lat, tee.lng);
+    };
+    const playFlag = () => {
+      const flag = S.track.flag || verifiedFlag();
+      return flag && R().knownPoint(flag.lat, flag.lng);
+    };
+    const playBearing = () => {
+      const from = playOrigin();
+      const to = playFlag();
+      if (!from || !to || !R().bearingDeg) return null;
+      const meters = hav(from, to);
+      if (meters == null || meters < 1) return null;
+      return R().bearingDeg(from, to);
+    };
+    const shiftLL = (p, bearing, meters) => {
+      const earth = 6371000;
+      const br = bearing * Math.PI / 180;
+      const lat1 = p.lat * Math.PI / 180;
+      const lng1 = p.lng * Math.PI / 180;
+      const d = meters / earth;
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(br));
+      const lng2 = lng1 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+      return { lat: lat2 * 180 / Math.PI, lng: ((lng2 * 180 / Math.PI + 540) % 360) - 180 };
+    };
     const overlaySVG = (W, H) => {
       const h = cmapHole() || {};
       let o = '';
@@ -566,6 +683,25 @@
           drawStroke(m);
         }
         if (end) pillFrom = end;
+      }
+      const windFrom = S.wind && S.wind.from_deg != null && Number.isFinite(+S.wind.from_deg) ? +S.wind.from_deg : null;
+      const origin = playOrigin();
+      const flagAt = playFlag();
+      if (windFrom != null && origin && flagAt && playBearing() != null) {
+        const spanM = hav(origin, flagAt);
+        const mid = { lat: (origin.lat + flagAt.lat) / 2, lng: (origin.lng + flagAt.lng) / 2 };
+        const blow = (windFrom + 180) % 360;
+        const reach = Math.min(22, Math.max(12, (spanM || 40) * 0.04));
+        const tail = toScreen(shiftLL(mid, (blow + 180) % 360, reach), W, H);
+        const tip = toScreen(shiftLL(mid, blow, reach), W, H);
+        const flagS = toScreen(flagAt, W, H);
+        const ballS = toScreen(origin, W, H);
+        const clear = (p, q, gap) => !p || !q || Math.hypot(p[0] - q[0], p[1] - q[1]) >= gap;
+        const onMap = p => p && p[0] > 28 && p[0] < W - 28 && p[1] > 72 && p[1] < H - 220;
+        if (tail && tip && onMap(tail) && onMap(tip) && clear(tip, flagS, 48) && clear(tail, flagS, 48) && clear(tip, ballS, 36)) {
+          const ang = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]) * 180 / Math.PI;
+          o += `<g class="tk-windmark" transform="translate(${tip[0].toFixed(1)},${tip[1].toFixed(1)}) rotate(${ang.toFixed(1)})" aria-hidden="true"><line x1="-26" y1="0" x2="-8" y2="0" stroke="#E2B93B" stroke-width="2.2" stroke-linecap="round"/><path d="M-10 -6.5 L1 0 L-10 6.5" fill="none" stroke="#E2B93B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></g>`;
+        }
       }
       return o;
     };
@@ -759,7 +895,9 @@
       if (retro && phase === 'tracking') {
         if (S.done) {
           const rows = (S.saved || []).filter(s => Number(s.hole) === Number(S.hole));
-          const strokeN = rows.length ? rows.length : S.track.marks.filter(m => m.countsStroke).length;
+          const tracked = R().trackedStrokes ? R().trackedStrokes(rows) : [];
+          const fromTrack = tracked.find(r => r.hole === Number(S.hole));
+          const strokeN = rows.length ? (fromTrack ? fromTrack.strokes : 0) : S.track.marks.filter(m => m.countsStroke && !m.drop).length;
           const puttSource = rows.length ? rows : (S.track.marks || []).filter(m => m.countsStroke).map(m => ({ club: m.club, lie: m.putt ? 'green' : null, intent: m.recovery ? 'recovery' : null, result: m.lost ? 'lost' : (m.penalty ? 'penalty' : null), originGreen: false }));
           let prevEnd = teeCoord();
           const puttFacts = puttSource.map(s => {
@@ -775,9 +913,7 @@
           const counted = R().countedPutts ? R().countedPutts(puttFacts) : null;
           const knowPutts = counted != null;
           const puttN = counted || 0;
-          const holedShot = rows.some(s => s.result === 'holed' || s.intent === 'conceded') || (S.track.marks || []).some(m => m.holed);
-          const scored = R().scoredClose ? R().scoredClose(strokeN, knowPutts ? puttN : null, holedShot) : { strokes: strokeN, putts: knowPutts ? puttN : null };
-          const close = R().holeCloseText ? R().holeCloseText(holeRec().par || null, scored.strokes, scored.putts) : { line: `${scored.strokes} golpes`, vs: null };
+          const close = R().holeCloseText ? R().holeCloseText(holeRec().par || null, strokeN, knowPutts ? puttN : null) : { line: `${strokeN} golpes`, vs: null };
           return `<b>${esc(close.line)}${close.vs ? ` · ${esc(close.vs)}` : ''}</b>`;
         }
         if (inCup) return `<b class="tk-holeflash">En el hoyo</b>`;
@@ -825,20 +961,22 @@
       const temp = S.wind.temp_c != null ? `${Math.round(Number(S.wind.temp_c))}°C` : '';
       const gust = S.wind.gust_kmh != null ? `ráfagas ${Math.round(Number(S.wind.gust_kmh))} km/h` : '';
       const rain = Number(S.wind.precip_mm) > 0 || S.wind.condition === 'lluvia' || S.wind.condition === 'tormenta' ? 'lluvia' : '';
-      const flag = S.track.flag || verifiedFlag();
-      const played = S.track.tee && flag && R().holeSpan && R().holeSpan(S.track.tee, flag) ? S.track.tee : null;
-      const tee = played || (spanOk() ? verifiedTee() : null);
-      const span = tee && flag && R().holeSpan ? R().holeSpan(tee, flag) : null;
-      const bearing = span ? span.bearing : null;
-      const abs = S.wind.from_deg != null && R().windAbsolute ? R().windAbsolute(S.wind.from_deg) : null;
-      const turn = bearing != null && R().windArrow ? R().windArrow(S.wind.from_deg, bearing) : (abs ? abs.turn : null);
-      const face = bearing != null && R().windFace ? (R().windFace(S.wind.from_deg, bearing) || '') : (abs ? abs.face : '');
-      const note = bearing == null && abs ? 'Sin rumbo del hoyo' : '';
-      const arrow = turn == null ? '' : `<svg class="tk-wxarr" viewBox="0 0 36 36" width="36" height="36" style="transform:rotate(${Math.round(turn)}deg)" aria-hidden="true"><path d="M18 30V12" fill="none" stroke="#E2B93B" stroke-width="3.2" stroke-linecap="round"/><path d="M10 16.5 18 6.5 26 16.5" fill="none" stroke="#E2B93B" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
       const bits = [`${Math.round(Number(S.wind.kmh))} km/h`, gust, temp, rain].filter(Boolean).join(' · ');
-      const when = S.wind.hhmm || '';
-      const src = S.wind.source ? `${S.wind.source}${when ? ` ${when}` : ''}${S.wind.stale ? ' · última lectura' : ''}` : when;
-      return `<button type="button" class="tk-chip tk-wx" id="play-wx" data-wind="${bearing == null ? 'absoluto' : 'hoyo'}" data-turn="${turn == null ? '' : Math.round(turn)}">${arrow}<span class="tk-wxcopy">${face ? `<b class="tk-wxface">${esc(face)}</b>` : ''}<b class="num">${esc(bits)}</b>${src ? `<small>${esc(src)}</small>` : ''}${note ? `<small class="tk-wxnote">${esc(note)}</small>` : ''}</span></button>`;
+      const from = S.wind.from_deg != null && Number.isFinite(+S.wind.from_deg) ? +S.wind.from_deg : null;
+      const bearing = playBearing();
+      const abs = from != null && R().windAbsolute ? R().windAbsolute(from) : null;
+      const turn = from != null && bearing != null && R().windArrow ? R().windArrow(from, bearing) : (abs ? abs.turn : null);
+      const face = from != null && bearing != null && R().windFace ? (R().windFace(from, bearing) || '') : (abs ? abs.face : '');
+      const mode = from == null ? 'sin' : (bearing == null ? 'norte' : 'hoyo');
+      const when = S.wind.kind === 'forecast' ? 'pronóstico' : (S.wind.stale ? 'última lectura' : (S.wind.hhmm || ''));
+      const arrow = turn == null
+        ? '<b class="tk-wxdash" aria-hidden="true">–</b>'
+        : `<span class="tk-wxdial">${mode === 'norte' ? '<b class="tk-wxn">N</b>' : ''}<svg class="tk-wxarr" viewBox="0 0 36 36" width="40" height="40" style="transform:rotate(${Math.round(turn)}deg)" aria-hidden="true"><path d="M18 31V14" fill="none" stroke="#E2B93B" stroke-width="3.4" stroke-linecap="round"/><path d="M10 16.5 18 5 26 16.5Z" fill="#E2B93B"/></svg></span>`;
+      const spoken = mode === 'sin'
+        ? `${bits}. Sin dirección.`
+        : `${face}. ${bits}. ${mode === 'norte' ? 'La flecha usa el norte hacia arriba.' : 'La flecha muestra hacia dónde sopla, con el hoyo hacia arriba.'}`;
+      const why = mode === 'sin' && S.wxOpen ? `<div class="tk-wxwhy" id="play-wx-why"><p>El clima trajo la velocidad y no dijo de dónde sopla. No invento la dirección.</p></div>` : '';
+      return `<button type="button" class="tk-chip tk-wx" id="play-wx" data-wind="${mode}" data-turn="${turn == null ? '' : Math.round(turn)}" aria-expanded="${mode === 'sin' && S.wxOpen ? 'true' : 'false'}" aria-label="${esc(spoken)}">${arrow}<span class="tk-wxcopy">${face ? `<b class="tk-wxface">${esc(face)}</b>` : ''}<b class="num">${esc(bits)}</b>${when ? `<small>${esc(when)}</small>` : ''}</span></button>${why}`;
     };
 
     const paintDriver = () => {
@@ -925,6 +1063,7 @@
     };
     const render = () => {
       stopCam();
+      if (retro && S.hole >= 9) loadCard();
       const rec = holeRec(), par = rec.par || gpsHole()?.par, hcp = rec.hcp || gpsHole()?.hcp;
       const yardNote = rec.yards_note || gpsHole()?.yards_note || '';
       const pickedTee = teeChoices().find(b => b.name && b.name === S.teeName);
@@ -997,16 +1136,25 @@
           <div class="tk-top"><button type="button" class="tk-ib" id="rc-close" aria-label="Volver a la tarjeta">✕</button><b class="tk-cn">${name}</b>${H.unofficial ? `<span class="tk-unofficial">No oficial</span>` : ''}</div>
           ${sat}
           <p class="tk-empty" id="rc-nogeo">Este hoyo no tiene geometría verificada. No marco un punto inventado.</p>
-          <div class="tk-dock"><div class="tk-nav">
+          <div class="tk-dock">
+            ${S.done && S.hole >= endHole() ? `<div class="tk-nextblock">${finishPanel() || `<button type="button" class="tk-nextwide" id="play-next">Terminar vuelta</button>`}</div>` : ''}
+            <div class="tk-nav">
             <button type="button" id="tkprev" ${S.hole <= 1 ? 'disabled' : ''} aria-label="Hoyo anterior">‹</button>
             <div class="tk-hn"><b>Hoyo ${S.hole}</b><span>Sin mapa verificado</span></div>
-            <button type="button" id="tknext" ${S.hole >= 18 ? 'disabled' : ''} aria-label="Hoyo siguiente">›</button>
+            <button type="button" id="tknext" ${S.hole >= endHole() ? 'disabled' : ''} aria-label="Hoyo siguiente">›</button>
           </div></div></div>`;
         const close = el.querySelector('#rc-close');
         if (close) close.onclick = () => { if (H.back) location.hash = H.back; };
         const prev = el.querySelector('#tkprev'), next = el.querySelector('#tknext');
         if (prev) prev.onclick = () => goHole(S.hole - 1);
         if (next) next.onclick = () => goHole(S.hole + 1);
+        const endBtn = el.querySelector('#play-next');
+        if (endBtn) endBtn.onclick = () => beginFinish(false);
+        el.querySelectorAll('[data-end-hole]').forEach(b => { b.onclick = () => { S.finish = ''; goHole(Number(b.getAttribute('data-end-hole'))); }; });
+        const anyway = el.querySelector('#play-end-anyway');
+        if (anyway) anyway.onclick = () => { if (S.finish === 'diff') goRecap(); else beginFinish(true); };
+        const endGo = el.querySelector('#play-end-go');
+        if (endGo) endGo.onclick = () => goRecap();
         return;
       }
       const ydOf = m => {
@@ -1150,12 +1298,12 @@
           ${retro && verifiedTee() && verifiedFlag() && !spanOk() ? `<p class="tk-opennote" id="rc-nogeo">La salida no cierra. No marco un rumbo.</p>` : ''}
           ${retro && cmapHole()?.green?.source === 'openstreetmap' ? `<p class="tk-osmnote" title="Contorno © OpenStreetMap contributors (ODbL). No es el pin.">Contorno OSM. No es el pin.</p>` : ''}
           ${retro && cmapHole()?.green?.source === 'satellite_visual' ? `<p class="tk-osmnote" title="Contorno aceptado en el admin. No es un relevamiento ni el pin.">Contorno del admin. No es el pin.</p>` : ''}
-          ${retro && S.done ? `<div class="tk-nextblock"><button type="button" class="tk-nextwide" id="play-next">Siguiente hoyo</button><button type="button" class="tk-nextghost" id="play-edit-hole">Editar hoyo</button>${saveBtn}</div>` : ''}
+          ${retro && S.done ? `<div class="tk-nextblock">${finishPanel() || `<button type="button" class="tk-nextwide" id="play-next">${S.hole >= endHole() ? 'Terminar vuelta' : 'Siguiente hoyo'}</button>`}<button type="button" class="tk-nextghost" id="play-edit-hole">Editar hoyo</button>${saveBtn}</div>` : ''}
           <div class="tk-nav">
             <button type="button" id="tkprev" ${S.hole <= 1 ? 'disabled' : ''} aria-label="Hoyo anterior">‹</button>
             <div class="tk-hn"><b>Hoyo ${S.hole}</b><span>${`Par ${par || '—'}${cardYd ? ` · ${cardYd}` : ''}${hcp != null && hcp !== '' && Number.isFinite(Number(hcp)) ? ` · S.I. ${hcp}` : ''}`}</span></div>
-            <b class="tk-score" id="play-score">${(savedRows.length || S.track.marks.filter(m => m.countsStroke).length) || '–'}</b>
-            <button type="button" id="tknext" ${S.hole >= 18 ? 'disabled' : ''} aria-label="Hoyo siguiente">›</button>
+            <b class="tk-score" id="play-score">${strokesNow() || '–'}</b>
+            <button type="button" id="tknext" ${S.hole >= endHole() ? 'disabled' : ''} aria-label="Hoyo siguiente">›</button>
           </div>
           ${yardNote ? `<p class="tk-yardnote" id="tk-yardnote">${esc(yardNote)}</p>` : ''}
           ${S.teeSource === 'jugador' ? `<p class="tk-player" id="tk-player">Salida confirmada por vos. No es una medida.</p>` : ''}
@@ -1623,7 +1771,7 @@
         S.frame = 'overview';
         S.panned = false;
         S.adjusted = false;
-        const strokes = (S.track.marks || []).filter(m => m.countsStroke).length;
+        const strokes = strokesNow();
         if (H.onHoleClosed && strokes > 0) H.onHoleClosed(S.hole, strokes);
         S.msg = '';
         S.busy = false;
@@ -1759,9 +1907,7 @@
         S.track = numbered(out.state);
         if (out.holed) {
           S.done = true; S.frame = 'overview';
-          const rows = (S.saved || []).filter(s => Number(s.hole) === Number(S.hole)).length;
-          const marks = (S.track.marks || []).filter(m => m.countsStroke).length;
-          const strokes = Math.max(rows, marks);
+          const strokes = strokesNow();
           if (H.onHoleClosed && strokes > 0) H.onHoleClosed(S.hole, strokes);
         }
         else if (phase === 'tracking') S.frame = 'play';
@@ -1790,7 +1936,8 @@
     };
 
     const goHole = async n => {
-      if (n < 1 || n > 18 || S.busy) return;
+      if (n < 1 || n > endHole() || S.busy) return;
+      S.finish = '';
       if (retro) {
         if (!S.alive) return;
         S.hole = n; S.panned = false; S.msg = ''; S.penaltyShotId = null; S.waterPair = null; S.waterDrop = false; S.history = false; S.done = false; S.reopen = false; S.editN = 0; S.pickClub = false; S.buenaPick = false; S.moveShot = false; S.editPoint = ''; S.aimLL = null; S.askDel = false; S.teeSource = ''; S.teeName = ''; S.moveTee = false; S.teeOpen = false; S.flagSource = '';
@@ -2110,7 +2257,12 @@
       const lostBtn = el.querySelector('#play-lost'); if (lostBtn) lostBtn.onclick = () => postLost(false);
       const provBtn = el.querySelector('#play-lost-prov'); if (provBtn) provBtn.onclick = () => postLost(true);
       const wxBtn = el.querySelector('#play-wx');
-      if (wxBtn) wxBtn.onclick = () => { if (S.wxState !== 'none') return; S.wxOpen = !S.wxOpen; render(); };
+      if (wxBtn) wxBtn.onclick = () => {
+        const missing = S.wxState === 'none' || !S.wind || S.wind.from_deg == null || !Number.isFinite(+S.wind.from_deg);
+        if (!missing) return;
+        S.wxOpen = !S.wxOpen;
+        render();
+      };
       const wxRetry = el.querySelector('#play-wx-retry');
       if (wxRetry) wxRetry.onclick = () => { if (S.loadWx) S.loadWx(true); };
       const openFlag = () => { S.track = { ...S.track, phase: 'confirmFlag' }; S.frame = 'flag'; S.adjusted = false; S.panned = false; fitCam(); render(); };
@@ -2216,7 +2368,12 @@
       };
       const shutEdit = el.querySelector('#play-edit-x');
       if (shutEdit) shutEdit.onclick = () => { S.editN = 0; S.pickClub = false; S.buenaPick = false; S.moveShot = false; S.editPoint = ''; S.askDel = false; render(); };
-      const nextHole = el.querySelector('#play-next'); if (nextHole) nextHole.onclick = () => goHole(Math.min(18, S.hole + 1));
+      const nextHole = el.querySelector('#play-next'); if (nextHole) nextHole.onclick = () => { if (S.hole >= endHole()) beginFinish(false); else goHole(S.hole + 1); };
+      el.querySelectorAll('[data-end-hole]').forEach(b => { b.onclick = () => { S.finish = ''; goHole(Number(b.getAttribute('data-end-hole'))); }; });
+      const anyway = el.querySelector('#play-end-anyway');
+      if (anyway) anyway.onclick = () => { if (S.finish === 'diff') goRecap(); else beginFinish(true); };
+      const endGo = el.querySelector('#play-end-go');
+      if (endGo) endGo.onclick = () => goRecap();
       const close = el.querySelector('#rc-close'); if (close) close.onclick = () => { if (H.back) location.hash = H.back; };
       const retry = el.querySelector('#tk-retry'); if (retry) retry.onclick = () => {
         for (const [url, rec] of S.tileCache) if (!rec || rec.kind !== 'real') S.tileCache.delete(url);
@@ -2438,7 +2595,7 @@
           try {
             const now = await api(`/api/weather/now?lat=${pin.lat}&lng=${pin.lng}${retry ? '&retry=1' : ''}`);
             if (now && now.kmh != null && now.from_deg != null) {
-              S.wind = { kmh: now.kmh, from_deg: now.from_deg, source: now.source || 'Open-Meteo', temp_c: now.temp_c ?? null, gust_kmh: now.gust_kmh ?? null, precip_mm: now.precip_mm ?? null, hhmm: now.hhmm || '', at: now.at || '', stale: !!now.stale };
+              S.wind = { kmh: now.kmh, from_deg: now.from_deg, kind: 'now', temp_c: now.temp_c ?? null, gust_kmh: now.gust_kmh ?? null, precip_mm: now.precip_mm ?? null, hhmm: now.hhmm || '', at: now.at || '', stale: !!now.stale };
               S.wxState = 'now';
               S.wxWhy = '';
               if (S.alive) render();
@@ -2452,7 +2609,7 @@
           const w = await api(`/api/rounds/${encodeURIComponent(S.roundId)}/weather${retry ? '?retry=1' : ''}`);
           const row = w && w.weather;
           if (row && row.wind_kmh != null) {
-            S.wind = { kmh: row.wind_kmh, from_deg: row.wind_from_deg ?? row.from_deg ?? null, source: w.source || '', temp_c: row.temp_c ?? null, gust_kmh: row.gust_kmh ?? null, precip_mm: row.precip_mm ?? null, condition: row.condition ?? null, hhmm: '', stale: false };
+            S.wind = { kmh: row.wind_kmh, from_deg: row.wind_from_deg ?? row.from_deg ?? null, kind: row.kind || '', temp_c: row.temp_c ?? null, gust_kmh: row.gust_kmh ?? null, precip_mm: row.precip_mm ?? null, condition: row.condition ?? null, hhmm: '', stale: false };
             S.wxState = 'round';
             S.wxWhy = '';
             if (S.alive) render();

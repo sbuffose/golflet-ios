@@ -68,6 +68,10 @@ exports.officialIndex = officialIndex;
 exports.hiCardLine = hiCardLine;
 exports.hiAttribution = hiAttribution;
 exports.matchRoundCourse = matchRoundCourse;
+exports.trackedStrokes = trackedStrokes;
+exports.cardScores = cardScores;
+exports.roundIsNine = roundIsNine;
+exports.finishReview = finishReview;
 /** Same rule as validLatLng: a blank endpoint is unknown, a numeric zero is real, and (0, 0) is not a point. */
 function knownPoint(lat, lng) {
     const a = knownCoord(lat), b = knownCoord(lng);
@@ -310,13 +314,13 @@ function windSide(fromDeg, bearing) {
 /**
  * Clear face for the track chip. The tee-to-flag line is up.
  * A pure crosswind stays one phrase. A mix names both parts.
- * Wind from the player's right is «Cruzado de derecha».
+ * Wind from the player's right is «Cruzado de der.».
  */
 function windFace(fromDeg, bearing) {
     if (fromDeg == null || bearing == null || !Number.isFinite(+fromDeg) || !Number.isFinite(+bearing))
         return null;
     const rel = norm(+fromDeg - +bearing);
-    const side = rel > 0 && rel < 180 ? "derecha" : "izquierda";
+    const side = rel > 0 && rel < 180 ? "der." : "izq.";
     if (rel <= 22.5 || rel >= 337.5)
         return "En contra";
     if (rel >= 157.5 && rel <= 202.5)
@@ -324,15 +328,15 @@ function windFace(fromDeg, bearing) {
     if ((rel > 67.5 && rel < 112.5) || (rel > 247.5 && rel < 292.5))
         return `Cruzado de ${side}`;
     if (rel < 90 || rel > 270)
-        return `En contra y cruzado de ${side}`;
-    return `A favor y cruzado de ${side}`;
+        return `En contra y de ${side}`;
+    return `A favor y de ${side}`;
 }
 /** North-up arrow when the hole has no verified bearing. The face says where the wind comes from. */
 function windAbsolute(fromDeg) {
     const card = windCardinal(fromDeg);
     if (fromDeg == null || !Number.isFinite(+fromDeg) || !card)
         return null;
-    return { turn: norm(+fromDeg + 180), face: `Desde el ${card}` };
+    return { turn: norm(+fromDeg + 180), face: `del ${card}` };
 }
 function windPlay(hole, fromDeg, bearing, speedKmh) {
     if (bearing == null || !Number.isFinite(+bearing)) {
@@ -1127,6 +1131,112 @@ function matchRoundCourse(official, courses) {
         return false;
     });
     return agreed.length === 1 ? agreed[0] : null;
+}
+const joinEs = (nums) => nums.length <= 1 ? String(nums[0] ?? "") : `${nums.slice(0, -1).join(", ")} y ${nums[nums.length - 1]}`;
+/** Strokes on the player's track. A penalty row counts as its penalty. Every other saved shot, including A buena, counts as one. A drop does not. */
+function trackedStrokes(shots) {
+    const totals = new Map();
+    for (const shot of shots || []) {
+        const hole = Number(shot?.hole);
+        if (!Number.isInteger(hole) || hole < 1 || hole > 18)
+            continue;
+        if (shot?.drop === true || shot?.result === "drop")
+            continue;
+        const recovery = shot?.intent === "recovery" || shot?.recovery === true;
+        const penalty = Number(shot?.penalty_strokes);
+        const n = recovery ? 1 : (Number.isInteger(penalty) && penalty > 0 ? penalty : 1);
+        totals.set(hole, (totals.get(hole) || 0) + n);
+    }
+    return [...totals.entries()].map(([hole, strokes]) => ({ hole, strokes }));
+}
+function scoreGaps(entered, byHole, last) {
+    const gaps = [];
+    for (const row of entered || []) {
+        const hole = Number(row?.hole);
+        if (row?.strokes == null)
+            continue;
+        const enteredN = Number(row.strokes);
+        if (!Number.isInteger(hole) || hole < 1 || hole > last || !Number.isInteger(enteredN))
+            continue;
+        const tracked = byHole.get(hole);
+        if (tracked == null || tracked === enteredN)
+            continue;
+        gaps.push({ hole, entered: enteredN, tracked });
+    }
+    gaps.sort((a, b) => a.hole - b.hole);
+    return gaps;
+}
+/** Official club card, read only. An empty list is the same as no card. */
+function cardScores(raw) {
+    if (!Array.isArray(raw) || !raw.length)
+        return null;
+    const holes = [];
+    for (const row of raw) {
+        if (Array.isArray(row)) {
+            const hole = Number(row[0]);
+            const strokes = row[2] == null || row[2] === "" ? null : Number(row[2]);
+            if (!Number.isInteger(hole))
+                continue;
+            holes.push({ hole, strokes: Number.isInteger(strokes) ? strokes : null });
+            continue;
+        }
+        if (!row || typeof row !== "object")
+            continue;
+        const rec = row;
+        const hole = Number(rec.hole ?? rec.number);
+        const rawScore = rec.strokes ?? rec.score ?? rec.gross;
+        const strokes = rawScore == null || rawScore === "" ? null : Number(rawScore);
+        if (!Number.isInteger(hole))
+            continue;
+        holes.push({ hole, strokes: Number.isInteger(strokes) ? strokes : null });
+    }
+    return holes.length ? holes : null;
+}
+/** A 9-hole round ends on 9. The flag on the card wins. A card that only lists holes 1–9 is the fallback. */
+function roundIsNine(flag, card) {
+    if (flag === true || flag === "true" || flag === 1 || flag === "1")
+        return true;
+    if (flag === false || flag === "false" || flag === 0 || flag === "0")
+        return false;
+    if (!card || !card.length)
+        return false;
+    return card.length <= 9 && card.every(h => h.hole >= 1 && h.hole <= 9);
+}
+/** What «Terminar vuelta» should show. Ready only when every hole is tracked, the entered score matches those strokes, and the official card matches too. */
+function finishReview(input) {
+    const last = input.nine ? 9 : 18;
+    const byHole = new Map(trackedStrokes(input.shots).map(row => [row.hole, row.strokes]));
+    const missing = [];
+    for (let n = 1; n <= last; n++)
+        if (!byHole.has(n))
+            missing.push(n);
+    const missingLine = missing.length === 0 ? "" : missing.length === 1 ? `Falta el hoyo ${missing[0]}` : `Faltan los hoyos ${joinEs(missing)}`;
+    const scoreDiffs = scoreGaps(input.entered, byHole, last);
+    const scoreLines = scoreDiffs.map(d => `Hoyo ${d.hole}: el score dice ${d.entered}, el track tiene ${d.tracked}`);
+    const base = { last, atEnd: input.hole === last, missing, missingLine, scoreDiffs, scoreLines };
+    const card = input.card && input.card.length ? input.card : null;
+    if (!card)
+        return { ...base, card: "none", diffs: [], diffLines: [], ready: false };
+    const scored = card.filter(row => row.hole >= 1 && row.hole <= last && row.strokes != null);
+    if (!scored.length)
+        return { ...base, card: "blank", diffs: [], diffLines: [], ready: false };
+    const diffs = [];
+    for (const row of card) {
+        if (row.hole < 1 || row.hole > last || row.strokes == null)
+            continue;
+        const golflet = byHole.get(row.hole);
+        if (golflet == null || golflet === row.strokes)
+            continue;
+        diffs.push({ hole: row.hole, golflet, tarjeta: row.strokes });
+    }
+    diffs.sort((a, b) => a.hole - b.hole);
+    return {
+        ...base,
+        card: diffs.length ? "diff" : "match",
+        diffs,
+        diffLines: diffs.map(d => `Hoyo ${d.hole}: Golflet ${d.golflet}, tarjeta ${d.tarjeta}`),
+        ready: missing.length === 0 && diffs.length === 0 && scoreDiffs.length === 0,
+    };
 }
 
   root.GolfletRules = exports;

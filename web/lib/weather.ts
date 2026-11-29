@@ -3,7 +3,8 @@
 import { q } from "./db";
 import { visibleRoundIds } from "./data";
 import { nowAR } from "./tee-times-core";
-import { aggregate, windowFor, matchCourse, weatherGroups, weatherPlay, bucketOf, roundWeatherPlan, weatherCacheFresh, countsAsObserved, daysBefore, ARCHIVE_SOURCE, FORECAST_SOURCE, type Hourly, type Wx, type PlayRound } from "./weather-core";
+import { aggregate, windowFor, matchCourse, weatherGroups, weatherPlay, bucketOf, roundWeatherPlan, weatherCacheFresh, countsAsObserved, daysBefore, meanWindFrom, ARCHIVE_SOURCE, FORECAST_SOURCE, type Hourly, type Wx, type PlayRound } from "./weather-core";
+import { hourlyWind } from "./weather-hourly";
 import { HttpError } from "./http-error";
 
 const ARCHIVE = "https://archive-api.open-meteo.com/v1/archive";
@@ -116,7 +117,27 @@ export async function roundWeather(userId: string, roundId: string, opt?: { retr
   if (wx.status !== "ok") return { round_id: roundId, weather: null, reason: "unavailable" };
   const { status: _status, fetched_at: _at, ...rest } = wx;
   const kind = countsAsObserved(wx.source) ? "observed" : "forecast";
-  return { round_id: roundId, weather: { ...rest, kind, window: w, basis: r.tee_hhmm ? "tee_time" : "day" }, source: wx.source };
+  const wind_from_deg = await directionFor(m.lat, m.lng, r.date, wx.source, w);
+  return { round_id: roundId, weather: { ...rest, wind_from_deg, kind, window: w, basis: r.tee_hhmm ? "tee_time" : "day" }, source: wx.source };
+}
+/** Direction over the same hour window, from the hourly series. Missing hours stay null. Never guessed. */
+async function directionFor(lat: number, lng: number, date: string, source: string, window: [number, number]): Promise<number | null> {
+  try {
+    const kind = countsAsObserved(source) ? "observed" : "forecast";
+    const got = await hourlyWind(lat, lng, date, kind, true);
+    const h = got.hourly;
+    if (!h?.time?.length || !h.wind_direction_10m) return null;
+    const rows = [];
+    for (let i = 0; i < h.time.length; i++) {
+      const t = String(h.time[i] || "");
+      const hour = Number(t.slice(11, 13));
+      if (!t.startsWith(date) || !Number.isFinite(hour) || hour < window[0] || hour > window[1]) continue;
+      rows.push({ deg: h.wind_direction_10m[i], kmh: h.wind_speed_10m?.[i] });
+    }
+    return meanWindFrom(rows);
+  } catch {
+    return null;
+  }
 }
 export async function weatherMetrics(userId: string, dim?: string | null, bucket?: string | null) {
   const d = await roundsWeather(userId, 20), g = weatherGroups(d.list), play = weatherPlay(d.list as PlayRound[]);

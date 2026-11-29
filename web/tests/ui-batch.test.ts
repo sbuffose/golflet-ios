@@ -17,6 +17,10 @@ test("the closed hole can be edited and the satellite note is gone", () => {
   const track = readFileSync(new URL("../public/track.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   assert.match(track, /Editar hoyo/);
+  assert.match(track, /Terminar vuelta/);
+  assert.match(track, /Falta el hoyo|finishReview/);
+  assert.match(track, /No hay tarjeta del club para esta vuelta/);
+  assert.match(track, /La tarjeta queda igual/);
   assert.match(track, /id="play-shot-editor"/);
   assert.match(track, /class="tk-puttacts"/);
   assert.match(track, /id="play-hole-out"/);
@@ -25,7 +29,7 @@ test("the closed hole can be edited and the satellite note is gone", () => {
   assert.doesNotMatch(track, /Embocar \(\+1\)/);
   assert.doesNotMatch(track, /data-act="hole"/);
   assert.doesNotMatch(track, /Satélite real/);
-  assert.match(sw, /golflet-v165/);
+  assert.match(sw, /golflet-v166/);
   assert.match(sw, /\/clubs\/models\/titleist-gt2-driver\.jpg/);
   assert.match(sw, /\/clubs\/silhouettes\/putter\.svg/);
   const groups = readFileSync(new URL("../public/groups.js", import.meta.url), "utf8");

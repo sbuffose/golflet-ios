@@ -38,7 +38,11 @@ test("el track de hoy muestra el viento y, si no hay datos, un guion", { timeout
       if (url.pathname === "/api/reconstructions" && req.method === "GET") return json({ rounds: [], reconstructions: [
         { id: "live-hoy", date: today, current_hole: 3, club_code: "118", vm_course: "Azul", course: "Azul", round_id: "r-hoy" },
         { id: "live-vacio", date: today, current_hole: 3, club_code: "118", vm_course: "Azul", course: "Azul", round_id: null },
+        { id: "live-archivo", date: "2020-06-01", current_hole: 3, club_code: "118", vm_course: "Azul", course: "Azul", round_id: "r-archivo" },
+        { id: "live-rumbo", date: "2020-06-01", current_hole: 3, club_code: "118", vm_course: "Azul", course: "Azul", round_id: "r-rumbo" },
       ] });
+      if (url.pathname === "/api/rounds/r-archivo/weather") return json({ source: "open-meteo-archive", weather: { wind_kmh: 12, gust_kmh: 36, temp_c: 24, condition: "despejado", kind: "observed" } });
+      if (url.pathname === "/api/rounds/r-rumbo/weather") return json({ source: "open-meteo-archive", weather: { wind_kmh: 12, gust_kmh: 36, temp_c: 24, condition: "despejado", kind: "observed", wind_from_deg: 180 } });
       if (url.pathname.endsWith("/shots")) return json({ shots: [] });
       if (url.pathname === "/api/weather/now") {
         if (url.searchParams.get("retry") === "1") return json({ kmh: 12.3, from_deg: 241, gust_kmh: 31.3, temp_c: 25.6, precip_mm: 0, source: "Open-Meteo", at: `${today}T18:15`, hhmm: "18:15", stale: false });
@@ -71,7 +75,7 @@ test("el track de hoy muestra el viento y, si no hay datos, un guion", { timeout
     await page.click("#play-wx-retry");
     await page.waitForFunction(() => {
       const text = document.querySelector("#play-wx")?.textContent || "";
-      return text.includes("12 km/h") && text.includes("26°C") && text.includes("Open-Meteo") && text.includes("18:15");
+      return text.includes("12 km/h") && text.includes("26°C") && text.includes("18:15") && !/open-meteo/i.test(text);
     }, { timeout: 15000 });
     const arrow = await page.$eval(".tk-wxarr", el => {
       const box = el.getBoundingClientRect();
@@ -97,7 +101,7 @@ test("el track de hoy muestra el viento y, si no hay datos, un guion", { timeout
       };
     });
     assert.equal(widget.mode, "hoyo");
-    assert.equal(widget.face, "A favor y cruzado de izquierda");
+    assert.equal(widget.face, "A favor y de izq.");
     assert.equal(widget.face, northFace);
     assert.equal(widget.turn, String(northTurn));
     assert.equal(widget.note, "");
@@ -149,17 +153,76 @@ test("el track de hoy muestra el viento y, si no hay datos, un guion", { timeout
       hole: (document.querySelector(".tk-hn")?.textContent || "").replace(/\s+/g, " ").trim(),
     }));
     assert.equal(turned.mode, "hoyo");
-    assert.equal(turned.face, "A favor y cruzado de derecha");
+    assert.equal(turned.face, "A favor y de der.");
     assert.equal(turned.face, eastFace);
     assert.equal(turned.turn, String(eastTurn));
     assert.notEqual(turned.turn, String(northTurn));
     assert.match(turned.bits, /12 km\/h · ráfagas 31 km\/h · 26°C/);
-    assert.match(turned.src, /Open-Meteo/);
+    assert.equal(turned.src, "18:15");
+    assert.equal(/open-meteo/i.test(`${turned.face} ${turned.bits} ${turned.src}`), false);
     assert.match(turned.hole, /Par 5/);
     assert.equal(turned.note, "");
     await page.waitForFunction(() => document.querySelectorAll("#tkmap img").length > 2, { timeout: 8000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 400));
     await page.screenshot({ path: join(art, "web-375-viento-rumbo.png") });
+    const arrowOnMap = await page.$(".tk-windmark");
+    if (arrowOnMap) {
+      const apart = await page.evaluate(() => {
+        const a = document.querySelector(".tk-windmark")!.getBoundingClientRect();
+        const f = document.querySelector(".tk-flagpin")?.getBoundingClientRect();
+        if (!f) return true;
+        return a.right < f.left || a.left > f.right || a.bottom < f.top || a.top > f.bottom;
+      });
+      assert.equal(apart, true);
+    }
+
+    await page.goto(`http://127.0.0.1:${port}/#/reconstruir/live-archivo?hole=3`, { waitUntil: "networkidle0" });
+    await page.waitForFunction(() => {
+      const text = document.querySelector("#play-wx")?.textContent || "";
+      return text.includes("12 km/h") && text.includes("ráfagas 36") && text.includes("24°C");
+    }, { timeout: 15000 });
+    const blank = await page.$eval("#play-wx", el => ({
+      mode: el.getAttribute("data-wind"),
+      text: (el.textContent || "").replace(/\s+/g, " "),
+      dash: (el.querySelector(".tk-wxdash")?.textContent || "").trim(),
+    }));
+    assert.equal(blank.mode, "sin");
+    assert.equal(blank.dash, "–");
+    assert.equal(/open-meteo/i.test(blank.text), false);
+    await page.click("#play-wx");
+    await page.waitForSelector("#play-wx-why");
+    assert.match(await page.$eval("#play-wx-why", el => el.textContent || ""), /no dijo de dónde sopla/);
+    await page.screenshot({ path: join(art, "web-375-viento-sin-direccion.png") });
+
+    await page.goto(`http://127.0.0.1:${port}/#/reconstruir/live-rumbo?hole=3`, { waitUntil: "networkidle0" });
+    await page.waitForFunction(() => (document.querySelector(".tk-wxface")?.textContent || "").trim() === "A favor", { timeout: 15000 });
+    const badge = await page.$eval("#play-wx", el => {
+      const arrow = el.querySelector(".tk-wxarr");
+      const box = el.getBoundingClientRect();
+      const face = el.querySelector(".tk-wxface");
+      return {
+        face: (face?.textContent || "").trim(),
+        turn: el.getAttribute("data-turn"),
+        mode: el.getAttribute("data-wind"),
+        rotate: arrow?.getAttribute("style") || "",
+        text: (el.textContent || "").replace(/\s+/g, " "),
+        w: box.width,
+        h: box.height,
+        bg: getComputedStyle(el).backgroundColor,
+        style: getComputedStyle(el).fontStyle,
+      };
+    });
+    assert.equal(badge.face, "A favor");
+    assert.equal(badge.mode, "hoyo");
+    const turnN = Number(badge.turn);
+    assert.ok(turnN <= 2 || turnN >= 358, badge.turn);
+    assert.match(badge.rotate, /rotate\(\d+deg\)/);
+    assert.match(badge.text, /12 km\/h · ráfagas 36 km\/h · 24°C/);
+    assert.equal(/open-meteo/i.test(badge.text), false);
+    assert.equal(badge.style, "normal");
+    assert.equal(badge.bg, "rgb(11, 37, 69)");
+    assert.ok(badge.h >= 44 && badge.w >= 120, JSON.stringify(badge));
+    await page.screenshot({ path: join(art, "web-375-viento-badge.png") });
   } finally {
     await browser.close();
     server.close();
