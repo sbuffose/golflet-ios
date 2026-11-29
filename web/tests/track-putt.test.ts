@@ -280,8 +280,9 @@ test("a putt starts after the approach, in feet or centimetres, and the hole clo
     assert.equal(posts[1].result ?? null, null);
     assert.equal(typeof posts[1].lat, "number");
     assert.equal(typeof posts[1].end_lat, "number");
+    await page.waitForFunction(() => document.querySelector("#tkmap")?.getAttribute("data-moving") === "0" && (document.querySelector("#tkro")?.textContent || "").includes("En el hoyo"));
     const near = await page.$eval("#tkro", el => el.textContent || "");
-    assert.equal(near.includes("En el hoyo"), false);
+    assert.match(near, /En el hoyo/);
     await ready(page);
     await page.click("#play-lie");
     await page.waitForFunction(() => document.querySelector("#tkmap")?.getAttribute("data-moving") === "0");

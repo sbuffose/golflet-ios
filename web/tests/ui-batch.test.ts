@@ -29,7 +29,7 @@ test("the closed hole can be edited and the satellite note is gone", () => {
   assert.doesNotMatch(track, /Embocar \(\+1\)/);
   assert.doesNotMatch(track, /data-act="hole"/);
   assert.doesNotMatch(track, /Satélite real/);
-  assert.match(sw, /golflet-v166/);
+  assert.match(sw, /golflet-v167/);
   assert.match(sw, /\/clubs\/models\/titleist-gt2-driver\.jpg/);
   assert.match(sw, /\/clubs\/silhouettes\/putter\.svg/);
   const groups = readFileSync(new URL("../public/groups.js", import.meta.url), "utf8");

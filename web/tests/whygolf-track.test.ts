@@ -151,17 +151,19 @@ test("el track cierra las brechas de WhyGolf sin inventar números", { timeout: 
     }, { timeout: 15000 });
     assert.equal(await page.$(".tk-aim-n"), null);
     assert.ok(await page.$(".tk-flagcloth"));
-    const greenFrame = await page.evaluate(() => {
-      const flag = document.querySelector(".tk-flagpin")?.getBoundingClientRect();
-      const ret = document.querySelector("#play-reticle")?.getBoundingClientRect();
-      const chip = document.querySelector("#tkro")?.getBoundingClientRect();
-      return {
-        flag: flag ? { x: flag.left, y: flag.top, w: flag.width, h: flag.height } : null,
-        retOpacity: getComputedStyle(document.querySelector("#play-reticle") as Element).opacity,
-        chipBottom: chip?.bottom || 0,
+    const greenFrame = await page.evaluate(`(() => {
+      const box = (el) => {
+        const r = el && el.getBoundingClientRect();
+        return r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
       };
-    });
-    assert.ok(greenFrame.flag && greenFrame.flag.y > greenFrame.chipBottom, JSON.stringify(greenFrame));
+      const flag = box(document.querySelector(".tk-flagpin"));
+      const ret = box(document.querySelector("#play-reticle"));
+      const chip = box(document.querySelector("#tkro"));
+      const covered = !!(flag && chip && flag.x < chip.x + chip.w && flag.x + flag.w > chip.x && flag.y < chip.y + chip.h && flag.y + flag.h > chip.y);
+      return { flag, ret, chip, covered, retOpacity: getComputedStyle(document.querySelector("#play-reticle")).opacity };
+    })()`) as { flag: { x: number; y: number; w: number; h: number } | null; ret: { x: number; y: number; w: number; h: number } | null; covered: boolean; retOpacity: string };
+    assert.equal(greenFrame.covered, false, JSON.stringify(greenFrame));
+    assert.ok(greenFrame.flag && greenFrame.ret && Math.abs((greenFrame.flag.x + greenFrame.flag.w / 2) - (greenFrame.ret.x + greenFrame.ret.w / 2)) < 28, JSON.stringify(greenFrame));
     assert.equal(greenFrame.retOpacity, "0");
     await page.screenshot({ path: join(art, "web-375-whygolf-hoyo.png") });
 
