@@ -5,13 +5,21 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import test from "node:test";
-import { roundWeatherPlan, weatherCacheFresh, countsAsObserved, ARCHIVE_SOURCE, FORECAST_SOURCE } from "../lib/weather-core";
+import { roundWeatherPlan, weatherCacheFresh, countsAsObserved, meanWindFrom, ARCHIVE_SOURCE, FORECAST_SOURCE } from "../lib/weather-core";
 import { nowAR } from "../lib/tee-times-core";
 import { matchCatalog } from "../lib/course-search";
 
 const CHROME = ["/usr/local/bin/google-chrome", "/usr/bin/google-chrome"].find(p => existsSync(p));
 const ROOT = new URL("../public/", import.meta.url);
 const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png" };
+
+test("la dirección del viento es el promedio del vector y no se inventa", () => {
+  assert.equal(meanWindFrom([{ deg: 180, kmh: 12 }, { deg: 180, kmh: 12 }]), 180);
+  assert.equal(meanWindFrom([{ deg: 0, kmh: 10 }, { deg: 90, kmh: 10 }]), 45);
+  assert.equal(meanWindFrom([{ deg: null, kmh: 12 }]), null);
+  assert.equal(meanWindFrom([{ deg: 225, kmh: 0 }]), null);
+  assert.equal(meanWindFrom([]), null);
+});
 
 test("el clima del día local no es archivo y un pronóstico no cuenta como observado", () => {
   const today = "2026-11-09";

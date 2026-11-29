@@ -1,7 +1,7 @@
 /** Distances, hole stats, weather rates and private counts. No personal rows. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptyStatFill, shotDistanceLabel, trackHoleSummary } from "../lib/play-rules";
+import { countedPutts, emptyStatFill, ringContains, shotDistanceLabel, trackHoleSummary } from "../lib/play-rules";
 import { tallyHoles, weatherPlay, type PlayRound, type Wx } from "../lib/weather-core";
 import { companionKey, privateMetrics, type PastTee } from "../lib/private-metrics-core";
 
@@ -24,10 +24,75 @@ test("el Driver guarda las yardas del punto al punto y un putt no es cualquier p
   const fringe = shotDistanceLabel({ lat: tee.lat, lng: tee.lng, end_lat: tee.lat + 0.00012, end_lng: tee.lng, lie: null, distance_kind: null });
   assert.equal(fringe.kind, "yards");
   const typed = shotDistanceLabel({ lat: land.lat, lng: land.lng, end_lat: land.lat + 0.00002, end_lng: land.lng, lie: "green", distance_m: "2,4", distance_kind: "manual" });
-  assert.equal(typed.text, "2,4 m a mano");
+  assert.equal(typed.text, "8 ft a mano");
   const putt = shotDistanceLabel({ lat: land.lat, lng: land.lng, end_lat: land.lat + 0.00002, end_lng: land.lng, lie: "green" });
   assert.equal(putt.kind, "putt");
-  assert.match(putt.text, / m$/);
+  assert.match(putt.text, / ft$/);
+});
+
+test("dos putts reconocidos y un A buena que no cuenta", () => {
+  const shots = [
+    { club: "Driver" },
+    { club: "GW" },
+    { club: "PT" },
+    { club: "Putter", intent: "recovery" },
+    { club: "Putter", lie: "green" },
+  ];
+  assert.equal(countedPutts(shots), 2);
+  assert.equal(countedPutts([{ intent: "recovery", club: "Putter" }]), 0);
+  assert.equal(countedPutts([{ result: "penalty" }]), null);
+  const eleven = shotDistanceLabel({ club: "PT", lie: "green", distance_m: 11 * 0.9144 });
+  assert.equal(eleven.kind, "putt");
+  assert.match(eleven.text, /ft$/);
+  const one = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.9144 });
+  assert.match(one.text, /ft$/);
+  assert.equal(one.text.includes("yd"), false);
+});
+
+test("el putter fuera del green mide yardas y adentro del polígono usa pies", () => {
+  const ring = [
+    { lat: 0, lng: 0 },
+    { lat: 0, lng: 0.0004 },
+    { lat: 0.0004, lng: 0.0004 },
+    { lat: 0.0004, lng: 0 },
+  ];
+  const hole = { lat: 0.0002, lng: 0.0002 };
+  const off = { lat: -0.00051, lng: 0.0002 };
+  const on = { lat: 0.00025, lng: 0.0002 };
+  assert.equal(ringContains(off, ring), false);
+  assert.equal(ringContains(on, ring), true);
+  const away = shotDistanceLabel({
+    club: "Putter",
+    lie: ringContains(off, ring) ? "green" : null,
+    lat: off.lat, lng: off.lng, end_lat: hole.lat, end_lng: hole.lng,
+  });
+  assert.equal(away.kind, "yards");
+  assert.match(away.text, / yd$/);
+  assert.equal(away.text.includes("ft"), false);
+  assert.equal(away.text.includes("cm"), false);
+  const putt = shotDistanceLabel({
+    club: "Putter",
+    lie: ringContains(on, ring) ? "green" : null,
+    lat: on.lat, lng: on.lng, end_lat: hole.lat, end_lng: hole.lng,
+  });
+  assert.equal(putt.kind, "putt");
+  assert.match(putt.text, / ft$/);
+  const confirmed = shotDistanceLabel({
+    club: "Putter", lie: "green",
+    lat: on.lat, lng: on.lng, end_lat: hole.lat, end_lng: hole.lng,
+  });
+  assert.equal(confirmed.kind, "putt");
+  assert.match(confirmed.text, / ft$/);
+  const yards22 = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 22 * 0.9144 });
+  assert.equal(yards22.text, "66 ft");
+  assert.equal(yards22.kind, "putt");
+  const wasInches = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.38 });
+  assert.equal(wasInches.text, "1 ft");
+  const underFoot = shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.99 * 0.3048 });
+  assert.equal(underFoot.text, "30 cm");
+  assert.equal(shotDistanceLabel({ club: "Putter", lie: "green", distance_m: 0.25 }).text, "25 cm");
+  assert.equal(yards22.text.includes("in"), false);
+  assert.equal(underFoot.text.includes("in"), false);
 });
 
 test("los putts salen del green y el centro no completa el hoyo", () => {

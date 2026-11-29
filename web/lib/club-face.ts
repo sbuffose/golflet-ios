@@ -11,7 +11,12 @@ export function isPutterCode(code: string | null | undefined): boolean {
   return /^(pt|putter)$/i.test(code.trim());
 }
 
-const WEDGE_FACE = new Set(["gw", "sw", "lw"]);
+const WEDGE_FACE = new Set(["pw", "gw", "aw", "sw", "lw"]);
+const WEDGE_FAMILY: Record<string, string> = { pw: "PW", gw: "Gap", aw: "Approach", sw: "Sand", lw: "Lob" };
+
+function wedgeCode(code: string): boolean {
+  return WEDGE_FACE.has(code.toLowerCase()) || /^w\d+$/i.test(code);
+}
 
 export function formatLoft(value: unknown): string {
   if (value == null || value === "") return "";
@@ -20,19 +25,21 @@ export function formatLoft(value: unknown): string {
   return loftLabel(n);
 }
 
-/** GW/SW/LW show the saved loft as the name. No loft keeps the stored name. A custom label stays the name. */
+/** Wedges show the saved loft as the big name and Gap/Sand/Lob/PW underneath. No loft keeps the stored name. A custom label stays the name. */
 export function wedgeTitle(club: { code: string; label?: string | null; loft?: number | null }): { title: string; loftNote: string; usesLoft: boolean } {
   const code = String(club.code || "");
   const label = String(club.label || "").trim();
   const type = typeByCode(code);
   const loft = formatLoft(club.loft);
-  if (!WEDGE_FACE.has(code.toLowerCase())) return { title: label || code, loftNote: "", usesLoft: false };
+  const key = code.toLowerCase();
+  if (!wedgeCode(code)) return { title: label || code, loftNote: "", usesLoft: false };
   const catalog = type?.label || "";
   const bag = type?.bag || "";
-  const custom = !!label && label !== catalog && label !== bag && label.toLowerCase() !== code.toLowerCase();
+  const family = WEDGE_FAMILY[key] || (loft ? (label || catalog) : "");
+  const custom = !!label && label !== catalog && label !== bag && label.toLowerCase() !== key && label !== loft;
   if (custom) return { title: label, loftNote: loft, usesLoft: false };
   if (!loft) return { title: label || catalog || code, loftNote: "", usesLoft: false };
-  return { title: loft, loftNote: "", usesLoft: true };
+  return { title: loft, loftNote: family, usesLoft: true };
 }
 
 export const IRON_SET_CODES = ["4i", "5i", "6i", "7i", "8i", "9i", "PW"] as const;
